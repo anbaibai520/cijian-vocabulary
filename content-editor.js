@@ -39,7 +39,7 @@ window.VocabContentEditor=class {
   }
   async requestAI(input,verify,background,retryBusy=true){
     const K=window.VocabContentKit;
-    if(typeof location!=='undefined'&&location.hostname?.endsWith('.github.io'))throw new Error('公开网页版暂不支持 DeepSeek。');
+    if(this.isHosted())return this.platformAI('/generate',{...input,verify:!!verify});
     let response;
     if(window.AndroidHost?.generate){
       response=await new Promise((resolve,reject)=>{
@@ -231,9 +231,73 @@ window.VocabContentEditor=class {
       };article.append(button,feedback);this.box.append(article);
     });
   }
+  isHosted(){
+    return !window.AndroidHost&&typeof location!=='undefined'&&!!location.hostname?.endsWith('.github.io');
+  }
+  platformSettings(){
+    try{
+      const value=JSON.parse(localStorage.getItem('cijian-ai-trial-v1'));
+      if(value&&['off','ask','manual'].includes(value.mode)&&/^cj_[a-f0-9]{64}$/.test(value.code))return value;
+    }catch{}
+    return {mode:'off',code:''};
+  }
+  async platformAI(path,input){
+    const url=window.CijianWorkerUrl;
+    if(!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(url||''))throw new Error('平台 AI 尚未上线，可以继续使用本地词典。');
+    const {code,mode}=this.platformSettings();
+    if(!code)throw new Error('请在数据与设置中配置 AI 试用码。');
+    if(input){
+      if(mode==='off')throw new Error('平台 AI 已关闭，可在数据与设置中开启。');
+      if(mode==='ask'&&!confirm('发送本次单词、相关释义及语境给平台 AI？生成和核验分别计次，服务端缓存命中不计次。'))throw new Error('已取消平台 AI 请求。');
+    }
+    let response;
+    try{
+      response=await fetch(url+path,{method:input?'POST':'GET',redirect:'error',credentials:'omit',
+        headers:{Authorization:'Bearer '+code,'Content-Type':'application/json'},
+        body:input?JSON.stringify(input):undefined,signal:AbortSignal.timeout(75000)});
+    }catch{throw new Error('平台 AI 暂时无法连接，请稍后再试。');}
+    const result=await response.json();
+    if(!response.ok)throw new Error('平台 AI · '+(result.error||'请求失败'));
+    return result;
+  }
+  configureTrial(){
+    const config=this.platformSettings(),dialog=document.createElement('dialog');
+    dialog.className='ai-trial';dialog.setAttribute('aria-label','平台 AI');
+    dialog.innerHTML=`<form><div class="dialog-head"><h2>平台 AI</h2><button class="icon-button" type="button" aria-label="关闭">×</button></div>
+      <label>个人试用码<input type="password" name="code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="填写试用码，勿填 API 密钥"></label>
+      <fieldset><legend>使用方式</legend>
+      <label><input type="radio" name="mode" value="off">关闭平台 AI</label>
+      <label><input type="radio" name="mode" value="ask">每次请求前询问</label>
+      <label><input type="radio" name="mode" value="manual">手动发起，批量任务中免逐次确认</label></fieldset>
+      <p>试用码仅保存在当前浏览器。生成和核验分别计次，失败也计入上限。北京时间零点重置。</p>
+      <p role="status"></p>
+      <button class="button" data-usage type="button">查看今日额度</button>
+      <div class="dialog-footer"><button type="button" class="button" data-forget>移除此码</button><button class="button primary">保存</button></div></form>`;
+    const form=dialog.querySelector('form'),status=form.querySelector('[role="status"]');
+    form.elements.code.value=config.code;form.elements.mode.value=config.mode;
+    if(!window.CijianWorkerUrl)status.textContent='平台服务待开通。本地学习可正常使用。';
+    form.querySelector('.icon-button').onclick=()=>dialog.close();
+    form.querySelector('[data-forget]').onclick=()=>{localStorage.removeItem('cijian-ai-trial-v1');dialog.close();};
+    form.querySelector('[data-usage]').onclick=async()=>{
+      if(form.elements.code.value.trim()!==this.platformSettings().code){status.textContent='请先保存新的试用码。';return;}
+      status.textContent='正在查询…';
+      try{
+        const data=await this.platformAI('/usage');
+        status.textContent=(data.enabled?'':'平台暂未开启 · ')+'今日已用 '+data.used+' / '+data.limit+' 次';
+      }catch(e){status.textContent=e.message;}
+    };
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const mode=form.elements.mode.value,code=form.elements.code.value.trim();
+      if((code||mode!=='off')&&!/^cj_[a-f0-9]{64}$/.test(code)){status.textContent='请输入有效的个人试用码。';return;}
+      try{localStorage.setItem('cijian-ai-trial-v1',JSON.stringify({mode,code}));dialog.close();}
+      catch{status.textContent='浏览器未能保存设置。';}
+    };
+    dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
+  }
   configure(){
     if(window.AndroidHost){window.AndroidHost.configureAI();return;}
-    if(location.hostname.endsWith('.github.io')){alert('公开网页版暂不支持配置 DeepSeek。可以使用内置词典和本地练习。');return;}
+    if(this.isHosted())return this.configureTrial();
     if(!/^https?:$/.test(location.protocol)){alert('请双击“启动AI学习器.cmd”，在本机服务页面配置。密钥不会保存在浏览器中。');return;}
     let dialog=document.getElementById('ai-key-dialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='ai-key-dialog';dialog.setAttribute('aria-label','配置 DeepSeek');dialog.innerHTML='<form><h2>配置 DeepSeek</h2><p class="hint">密钥只保留在本机服务内存，重启需重新输入；不进入网页存储、词库备份或公开源码。生成可能产生API费用。</p><label>API Key<input name="apiKey" type="password" autocomplete="off" maxlength="500" required></label><label>模型<input name="model" value="deepseek-flash" maxlength="100" required></label><p role="status"></p><div class="dialog-footer"><button type="button" class="button" data-close>取消</button><button class="button primary">保存到本机服务</button></div></form>';document.body.append(dialog);dialog.querySelector('[data-close]').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{dialog.querySelector('input[name="apiKey"]').value='';});dialog.querySelector('form').onsubmit=async e=>{e.preventDefault();const form=e.target;try{const res=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({apiKey:form.elements.apiKey.value,model:form.elements.model.value})});const result=await res.json();if(!res.ok)throw new Error(result.error||'配置失败。');form.reset();dialog.close();alert('已配置到本机服务内存，现在可以点击生成。');}catch(err){form.querySelector('[role="status"]').textContent=err.message;}};}dialog.showModal();
   }

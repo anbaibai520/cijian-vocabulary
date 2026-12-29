@@ -1,0 +1,6 @@
+.wrangler/
+work/
+.env*
+.dev.vars*
+wrangler.local.jsonc
+node_modules/

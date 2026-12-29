@@ -895,6 +895,7 @@
     window.CijianVocabularyStatusUpdate=paintVocabulary;paintVocabulary();
     $('#upload-generated-vocabulary').onclick=async()=>{try{contentEditor.backfillGenerated();await cloudSync.flushGenerated();paintVocabulary();}catch(error){notice(error.message,true);}};
     $('#browse-shared-vocabulary').onclick=()=>{navigate('library');renderSharedLibrary();};
+    if(contentEditor.isHosted())$('#settings-ai').textContent='平台 AI 与额度';
     $('#settings-ai').onclick=()=>contentEditor.configure();
     $('#complete-library-ai').onclick=async()=>{
       if(synonymJob)return notice('正在识别同义词，请等本次识别结束。',true);
@@ -934,7 +935,7 @@
             try{localStorage.setItem(batchRecordKey(saved),'done');}catch{}
           }
         }
-        catch(error){failed++;errors.push(current.word+"："+error.message);if(/API Key|密钥|余额|HTTP 401|HTTP 402|HTTP 403/.test(error.message)){batch.stop=true;notice('DeepSeek 配置不可用，批量补全已暂停：'+error.message,true);}}
+        catch(error){failed++;errors.push(current.word+"："+error.message);if(/平台 AI|试用码|API Key|密钥|余额|HTTP 401|HTTP 402|HTTP 403/.test(error.message)){batch.stop=true;notice('批量补全已暂停 · '+error.message,true);}}
         batch.processed++;
       }
       aiBatch=null;

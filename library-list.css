@@ -216,6 +216,12 @@
 
 .home-study-controls .short-round{width:100%;min-height:44px;margin:0;font-weight:650}
 .completion #more-review{white-space:normal}
+.ai-trial{width:min(420px,94vw)}
+.ai-trial fieldset{margin:16px 0;padding:10px 14px;border:1px solid var(--stroke);border-radius:14px}
+.ai-trial fieldset label{display:flex;gap:10px;align-items:center;min-height:44px;font-size:14px}
+.ai-trial input[type=radio]{appearance:auto;width:18px;height:18px;min-height:0;margin:0;accent-color:var(--accent);flex:none}
+.ai-trial p{color:var(--muted);font-size:13px;line-height:1.6}
+.ai-trial [role=status]{color:var(--ink)}
 
 .completion.daily-finish{display:grid;gap:12px;justify-items:stretch;max-width:490px;margin:auto;padding:26px clamp(16px,5vw,36px)}
 .completion.daily-finish>strong{line-height:1;font-size:48px;color:var(--accent)}
