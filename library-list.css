@@ -1,0 +1,229 @@
+/* 词库改为单列可展开列表：不展开时只露出背词判断所需的三个信息。 */
+.library-layout{display:block}.word-list{display:flex;flex-direction:column;padding:0!important;overflow:hidden;background:var(--surface);border:1px solid var(--line);border-radius:18px}.word-row+.word-row{border-top:1px solid var(--line)}.word-item{width:100%;text-align:left;border:0;border-radius:0!important;padding:16px 19px;background:transparent;color:var(--ink);transition:background .18s ease,transform .18s ease,box-shadow .18s ease}.word-item:hover{background:var(--soft)}.word-item.selected{background:var(--soft);border-color:transparent}.word-item strong{display:block;font-family:Georgia,serif;font-size:21px}.word-item span{display:block;font-size:13px;margin-top:4px}.word-item small{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted)}.word-item small b{margin-left:auto;font-weight:500;color:var(--accent)}.word-inline-detail{margin:0;padding:18px 19px 20px;border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none;animation:detail-reveal .2s ease-out both}.library-details{display:contents}@keyframes detail-reveal{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:translateY(0)}}
+/* 只有单词列表本身需要滚动；不影响页面、词条或展开详情的纵向手势。 */
+@media(max-width:700px){.word-list{max-height:min(58dvh,520px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}}
+
+/* 首页将计划、设置与开始复习合并为一个操作单元；日志仅供后台排程使用。 */
+.home-study-card{grid-template-columns:minmax(220px,1fr) 1.35fr!important;grid-template-areas:"summary numbers" "controls controls" "adjust adjust"}.home-study-card>div:first-child{grid-area:summary}.home-study-card>.plan-numbers{grid-area:numbers}.home-study-card>.home-study-controls{grid-area:controls}.home-study-card>details{grid-area:adjust}.home-study-controls{display:flex;align-items:end;justify-content:space-between;gap:16px;position:static;z-index:auto}.home-study-controls .practice-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;flex:1;min-width:0;margin:0}.home-study-controls .practice-controls .theme-label{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;min-width:0}.home-study-controls .select-trigger{width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis}.home-study-controls .home-start,.home-study-controls .home-next-group{min-width:190px;min-height:44px}.next-group-control{display:flex;align-items:end;gap:8px}.next-group-control label{font-size:11px;color:var(--muted);white-space:nowrap}.next-group-control input{display:inline-block;width:58px;min-height:44px;margin:0 3px;padding:8px;text-align:center}.memory-progress{display:none}.choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}.choice-option{min-height:54px;justify-content:flex-start;text-align:left;white-space:normal}.review-definition-more{margin:8px 0 12px;padding:8px 0 0;border-top:1px solid var(--stroke)}.review-definition-more summary{color:var(--muted);font-size:12px}.has-app-keyboard #app-keyboard-portal,.has-app-keyboard #app-keyboard-portal *{touch-action:none!important}.has-app-keyboard #app-keyboard-portal{overflow:hidden!important;overscroll-behavior:none!important}.detail-actions-only{justify-content:flex-end}.cloud-heading{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}.cloud-heading h2{display:flex;align-items:center;gap:8px}.cloud-badge,.cloud-state{display:inline-flex;align-items:center;border-radius:999px;background:var(--soft);color:var(--accent);padding:4px 8px;font-size:10px;font-weight:600}.cloud-account{display:flex;gap:10px;align-items:baseline;margin:18px 0}.cloud-account span{font-size:11px;color:var(--muted)}.cloud-login,.cloud-config{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}.cloud-login label,.cloud-config label{font-size:11px;color:var(--muted)}.cloud-login input,.cloud-config input{margin-top:6px}
+.cloud-direction{margin:12px 0;padding:12px 14px;border:1px solid var(--stroke);border-radius:12px;background:var(--soft)}.cloud-direction strong{font-size:13px}.cloud-direction p{margin:4px 0 0;font-size:11px!important;color:var(--muted)}
+
+
+@media(max-width:720px){.word-inline-detail{margin:0;padding:15px 14px 17px}.word-item{padding:13px 14px}.word-item strong{font-size:23px}.word-item span{font-size:12px}}
+@media(max-width:720px){.home-study-card{grid-template-columns:1fr!important;grid-template-areas:"summary" "numbers" "controls" "adjust"}.home-study-controls{display:grid;grid-template-columns:1fr;gap:10px}.home-study-controls .practice-controls{grid-template-columns:1fr;margin:0}.home-study-controls .practice-controls .theme-label{grid-template-columns:76px minmax(0,1fr);width:100%;font-size:11px}.home-study-controls .home-start,.home-study-controls .home-next-group{width:100%;min-width:0}.next-group-control{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end}.next-group-control .home-next-group{min-width:0}.choice-grid{grid-template-columns:1fr}.choice-option{min-height:50px}.cloud-heading{align-items:center}.cloud-login,.cloud-config{grid-template-columns:1fr}.cloud-state{flex:0 0 auto}.cloud-settings .actions .button{flex:1}.detail-actions-only{margin-bottom:8px}}
+
+/* 词库是单页清单：页面负责滚动，避免“页面里再套一个滚动框”造成手势断裂。 */
+.library-compact-bar{display:flex;align-items:end;gap:10px;margin:0 0 12px}.library-compact-bar .search-label{flex:1;max-width:none}.library-compact-bar .button{min-height:44px;white-space:nowrap}.library-quick-tabs{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;padding:2px 0 10px;margin:0 -2px;scrollbar-width:none}.library-quick-tabs::-webkit-scrollbar{display:none}.library-quick-tab,.library-filter-toggle{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;min-height:44px;border:1px solid var(--stroke);border-radius:999px;padding:8px 13px;background:var(--surface);color:var(--muted);font-size:12px;white-space:nowrap}.library-quick-tab strong{font:16px Georgia,serif;color:var(--ink)}.library-quick-tab.active,.library-filter-toggle.active{background:var(--soft);border-color:var(--accent);color:var(--accent)}.library-organizer{margin:0 0 8px}.library-count{margin:8px 2px 10px;color:var(--muted);font-size:12px}.library-selection-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin:0 0 10px;border:1px solid var(--stroke);border-radius:12px;background:var(--soft)}.library-selection-bar .button{padding:8px 10px}.word-list{max-height:none!important;overflow:visible!important;touch-action:pan-y}.word-row{position:relative;overflow:hidden;background:var(--surface)}.word-swipe-actions{position:absolute;inset:0 0 0 auto;display:flex;align-items:stretch;transform:translateX(100%);transition:transform .18s ease}.word-swipe-actions button{width:72px;border:0;color:#fff;background:#6f82a2;font-size:12px}.word-swipe-actions button.danger{background:#b95252}.word-row.swiped .word-swipe-actions{transform:translateX(0)}.word-row.swiped .word-item,.word-row.swiped .word-item:active{transform:translateX(-144px)}.word-item{position:relative;z-index:1;transition:background .18s ease,transform .18s ease,box-shadow .18s ease!important;touch-action:pan-y}.word-row.chosen .word-item{background:var(--soft)}.word-pick{position:absolute;right:13px;top:50%;display:grid!important;place-items:center;width:22px;height:22px;margin:0!important;border:1px solid var(--stroke);border-radius:50%;transform:translateY(-50%);color:#fff;background:var(--surface)}.word-pick.checked{background:var(--accent);border-color:var(--accent)}.word-row:has(.word-pick) .word-item-top,.word-row:has(.word-pick) .word-item>span,.word-row:has(.word-pick) .word-item>small{padding-right:30px}.word-actions-dialog{width:min(440px,calc(100% - 28px))}.word-actions-name{font:23px Georgia,serif;color:var(--ink);margin:6px 0 10px}.word-status-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:16px}.word-status-actions .button{min-height:46px;justify-content:flex-start;text-align:left}
+@media(max-width:700px){.library-compact-bar{align-items:stretch;flex-wrap:wrap}.library-compact-bar .search-label{flex-basis:100%}.library-compact-bar .button{flex:1}.library-quick-tabs{margin:0 -4px;padding-left:4px;padding-right:4px}.word-item{min-height:76px}.word-inline-detail{margin:0 10px 12px;padding:18px}.word-actions-dialog{padding:20px}.word-status-actions{grid-template-columns:1fr}.word-list{max-height:none!important;overflow:visible!important}}
+
+/* 词条详情采用“先用、后查”的阅读顺序：发音和释义先出现，例句独立成组，资料按需展开。 */
+.word-inline-detail{background:linear-gradient(145deg,color-mix(in srgb,var(--surface) 94%,var(--soft)),var(--surface));border:0;border-top:1px solid var(--line);box-shadow:none}
+.detail-utility{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:13px;border-bottom:1px solid var(--line)}
+.detail-pronunciation{display:flex;align-items:center;gap:7px;min-width:0;color:var(--muted);font-size:13px}.detail-pronunciation>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.detail-pronunciation .button{flex:0 0 auto;color:var(--accent);font-size:12px}
+.detail-edit-actions{display:flex;align-items:center;gap:3px;flex:0 0 auto}.detail-edit-actions>.button{font-size:12px}.detail-danger-menu{position:relative;margin:0}.detail-danger-menu>summary{display:grid;place-items:center;width:34px;min-height:34px;border-radius:9px;list-style:none;color:var(--muted);font-size:15px;letter-spacing:1px}.detail-danger-menu>summary::-webkit-details-marker{display:none}.detail-danger-menu[open]>summary{background:var(--soft);color:var(--ink)}.detail-danger-menu>button{position:absolute;z-index:8;top:39px;right:0;min-width:92px;padding:9px 11px!important;border:1px solid var(--stroke)!important;border-radius:10px!important;background:var(--surface)!important;box-shadow:0 9px 22px #17243a20;white-space:nowrap}
+.detail-definition{margin:14px 0;padding:12px 13px;border-radius:12px;background:var(--soft)}.detail-definition>span{font-size:10px;letter-spacing:1px;color:var(--muted)}.detail-definition p{margin:5px 0 0;font-size:14px;line-height:1.65;white-space:pre-wrap}
+.word-inline-detail .detail-fold{margin:0;border-top:1px solid var(--line);padding:0}.word-inline-detail .detail-fold>summary{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:10px 1px;color:var(--ink);font-size:13px;font-weight:600;list-style:none}.word-inline-detail .detail-fold>summary::-webkit-details-marker{display:none}.word-inline-detail .detail-fold>summary::after{content:'⌄';font-weight:400;color:var(--muted);transition:transform var(--state-change) var(--press-ease)}.word-inline-detail .detail-fold[open]>summary::after{transform:rotate(180deg)}.detail-fold-content{padding:0 1px 15px}.detail-fold-content .detail-section:first-child{margin-top:0}.detail-section{margin:13px 0 0;padding:0;border:0}.detail-section h3{margin:0 0 5px;font-size:11px;color:var(--muted);font-weight:500}.detail-section p{margin:0;font-size:13px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}.detail-section.example p{font-family:Georgia,"Times New Roman",serif;font-size:16px;line-height:1.6;color:var(--ink)}.detail-section.translation p{color:var(--muted)}.detail-study-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px}.detail-study-grid .detail-section{margin:0}.detail-sources .detail-fold-content p{margin:0 0 8px;font-size:11px;line-height:1.6}.detail-sources a{margin-left:4px;white-space:nowrap}
+@media(max-width:700px){.word-inline-detail{margin:0!important;padding:15px 14px 17px!important;border-radius:0}.detail-utility{gap:8px}.detail-pronunciation{font-size:12px}.detail-study-grid{grid-template-columns:1fr;gap:13px}.detail-definition{margin:12px 0;padding:11px 12px}.detail-section.example p{font-size:15px}.detail-danger-menu>button{top:37px}}
+
+/* 首页采集入口：与“开始学习”分工明确，打开应用后也能第一眼记录新词。 */
+.home-add-word{display:flex;align-items:center;gap:10px;width:100%;margin:-10px 0 20px;padding:11px 12px;border:1px solid color-mix(in srgb,var(--accent) 48%,var(--stroke));border-radius:13px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 15%,var(--surface)),var(--surface));color:var(--ink);text-align:left;box-shadow:0 6px 16px color-mix(in srgb,var(--accent) 11%,transparent);transition:transform var(--press-fast) ease-out,box-shadow var(--press-return) var(--press-ease),border-color var(--state-change) var(--press-ease)}
+.home-add-word:hover{border-color:var(--accent);box-shadow:0 9px 20px color-mix(in srgb,var(--accent) 18%,transparent)}.home-add-word:active{transform:translateY(1px) scale(.99)}.home-add-icon{display:grid;place-items:center;flex:0 0 auto;width:34px;height:34px;border-radius:10px;background:var(--accent);color:var(--on-accent);font-size:24px;font-weight:300;line-height:1}.home-add-word>span:nth-child(2){display:grid;gap:2px;min-width:0}.home-add-word small{font-size:9px;letter-spacing:1px;color:var(--muted)}.home-add-word strong{font-size:13px;font-weight:650}.home-add-word>b{margin-left:auto;color:var(--accent);font-size:18px;font-weight:400}
+
+/* 每日任务只保留一个主行动；新词入口同卡呈现，但不和复习按钮争夺主视觉。 */
+.home-action-row{display:flex;align-items:stretch;gap:10px;min-width:0}.home-action-row .home-start,.home-action-row .home-next-group{flex:1;min-width:0}.home-action-row .home-next-group small{font-size:10px;opacity:.78}.home-action-row .home-add-word{flex:0 0 auto;width:auto;min-width:150px;margin:0;padding:8px 10px;border-radius:11px;box-shadow:none}.home-action-row .home-add-icon{width:28px;height:28px;border-radius:8px;font-size:20px}.home-action-row .home-add-word strong{font-size:12px}.home-action-row .home-add-word small{font-size:8px}
+.home-action-row .next-group-control{flex:1;min-width:0}.home-action-row .next-group-control .home-next-group{white-space:nowrap}
+@media(max-width:720px){.home-action-row{display:grid;grid-template-columns:1fr}.home-action-row .home-add-word{width:100%;min-width:0;justify-content:flex-start}.home-action-row .home-start,.home-action-row .home-next-group{width:100%}}
+
+/* 左滑操作层不能继承 danger 的红色文字，否则会在红底上失去可读性。 */
+.word-swipe-actions button{width:76px;color:#fff!important;background:#587294;font-size:13px;font-weight:650;text-shadow:0 1px 1px #0003}.word-swipe-actions button.danger{color:#fff!important;background:#b73f48}.word-swipe-actions button:active{filter:brightness(.9)}
+
+/* 左滑距离和两个操作按钮宽度使用同一变量；拖动期间取消过渡，避免“穿模”和滞后。 */
+.word-row{--swipe-width:152px}.word-row.swiped .word-item,.word-row.swiped .word-item:active{transform:translateX(calc(-1 * var(--swipe-width)))!important}.word-row.swiping .word-item{transform:translateX(var(--swipe-x,0px))!important;transition:none!important}.word-row.swiping .word-swipe-actions{transform:translateX(calc(var(--swipe-width) + var(--swipe-x,0px)))!important;transition:none!important}.word-row.swiping{touch-action:pan-y}
+
+/* 选择模式不依赖 :has，兼容较旧的 Android WebView。 */
+.word-item.selecting .word-item-top,.word-item.selecting>span,.word-item.selecting>small{padding-right:30px}
+
+/*
+ * 统一按钮反馈层：所有可点控件共享同一套节奏，避免旧规则在不同页面叠加出
+ * 蓝色外框、忽大忽小的缩放或不一致的阴影。动效只改变合成层属性，不触发布局重排。
+ */
+:root{--press-ease:cubic-bezier(.2,.8,.2,1);--press-fast:90ms;--press-return:180ms;--state-change:160ms}
+.button,.word-tile,.spell-key,.library-quick-tab,.library-filter-toggle,.word-suggestion,nav button,.review-definition-tabs button,.settings-tabs button{
+  -webkit-tap-highlight-color:transparent;
+  transition:transform var(--press-fast) ease-out,background-color var(--state-change) var(--press-ease),border-color var(--state-change) var(--press-ease),color var(--state-change) var(--press-ease),box-shadow var(--press-return) var(--press-ease),opacity var(--state-change) var(--press-ease)!important;
+  will-change:transform;
+}
+/* 键盘有三十多个按键，逐键常驻合成层会拖慢部分 Android WebView。 */
+.spell-key{will-change:auto!important}.spelling-keyboard{contain:layout paint}
+.button:active:not(:disabled),.word-tile:active:not(:disabled),.spell-key:active:not(:disabled),.library-quick-tab:active,.library-filter-toggle:active,.word-suggestion:active,nav button:active,.review-definition-tabs button:active,.settings-tabs button:active{
+  transform:translateY(1px) scale(.985)!important;
+  filter:none!important;
+}
+@media(hover:hover) and (pointer:fine){
+  .button:hover:not(:disabled),.word-tile:hover:not(:disabled),.spell-key:hover:not(:disabled),.library-quick-tab:hover,.library-filter-toggle:hover,.word-suggestion:hover,nav button:hover{transform:translateY(-1px)}
+}
+.button:focus-visible,.word-tile:focus-visible,.spell-key:focus-visible,.library-quick-tab:focus-visible,.library-filter-toggle:focus-visible,.review-definition-tabs button:focus-visible,.settings-tabs button:focus-visible{
+  outline:none;box-shadow:0 0 0 2px var(--surface),0 0 0 4px color-mix(in srgb,var(--accent) 66%,transparent)!important;
+}
+.button.primary:not(:disabled):active,.button.dark:not(:disabled):active{box-shadow:0 3px 8px color-mix(in srgb,var(--accent) 26%,transparent)!important}
+.button.quiet:not(:disabled):active{background:var(--soft)!important;box-shadow:none!important}
+
+/* 选择题和词块的状态由边框、底色和简短结果反馈共同表达，不依赖突兀外框。 */
+.choice-option{position:relative;overflow:hidden}.choice-option.selected{background:var(--soft)!important;border-color:var(--accent)!important;color:var(--accent)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 24%,transparent)!important}.choice-option.selected::before{content:'✓';display:inline-block;margin-right:6px;font-weight:700;animation:choice-check-in 140ms var(--press-ease) both}.choice-confirm{margin-top:12px;width:100%}
+@keyframes choice-check-in{from{opacity:0;transform:scale(.65)}to{opacity:1;transform:scale(1)}}
+.word-tile,.spell-key{transition:transform var(--press-fast) ease-out,box-shadow var(--press-return) var(--press-ease),background-color var(--state-change) var(--press-ease),border-color var(--state-change) var(--press-ease)!important}
+.review-result-correct{animation:answer-correct 260ms var(--press-ease) both}.review-result-wrong{animation:answer-wrong 220ms ease-out both}
+@keyframes answer-correct{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 0%,transparent)}45%{box-shadow:0 0 0 5px color-mix(in srgb,var(--accent) 15%,transparent)}100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 0%,transparent)}}
+@keyframes answer-wrong{0%,100%{transform:translateX(0)}30%{transform:translateX(-3px)}62%{transform:translateX(3px)}}
+.recommended-rating{animation:recommended-settle 240ms var(--press-ease) both}@keyframes recommended-settle{from{transform:translateY(3px);opacity:.72}to{transform:translateY(0);opacity:1}}
+
+/* 独立的等宽滑块：选项文字和按钮永远不参与位移，因此快速切换也不会粘连。 */
+.review-definition-tabs,.settings-tabs{position:relative;isolation:isolate;display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding:4px!important;overflow:hidden}
+.review-definition-tabs{width:min(100%,330px)}
+.review-definition-tabs::before,.settings-tabs::before{content:"";position:absolute;z-index:0;top:4px;bottom:4px;left:4px;width:calc((100% - 8px) / 3);border-radius:calc(var(--radius-control) - 3px);background:var(--soft);box-shadow:0 2px 7px #0000000d;transform:translateX(0);transition:transform var(--state-change) var(--press-ease),background-color var(--state-change) var(--press-ease),box-shadow var(--state-change) var(--press-ease)}
+.review-definition-tabs[data-active-index="1"]::before,.settings-tabs[data-active-index="1"]::before{transform:translateX(100%)}
+.review-definition-tabs[data-active-index="2"]::before,.settings-tabs[data-active-index="2"]::before{transform:translateX(200%)}
+.review-definition-tabs button,.settings-tabs button{position:relative;z-index:1;min-width:0;min-height:38px;border:0!important;border-radius:calc(var(--radius-control) - 3px)!important;background:transparent!important;box-shadow:none!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.review-definition-tabs button.active,.settings-tabs [aria-selected="true"]{color:var(--accent)!important;font-weight:650;background:transparent!important;box-shadow:none!important}
+
+/* 手机底部导航同样采用独立底板，不让相邻按钮的背景在切换时堆叠。 */
+@media(max-width:720px){
+  .sidebar nav{position:fixed;isolation:isolate;gap:0!important;padding:8px 12px calc(8px + env(safe-area-inset-bottom))!important}
+  .sidebar nav::before{content:"";position:absolute;z-index:0;top:8px;bottom:calc(8px + env(safe-area-inset-bottom));left:12px;width:calc((100% - 24px) / 3);border-radius:12px;background:var(--soft);transform:translateX(0);transition:transform var(--state-change) var(--press-ease),background-color var(--state-change) var(--press-ease)}
+  .sidebar nav[data-active-index="1"]::before{transform:translateX(100%)}.sidebar nav[data-active-index="2"]::before{transform:translateX(200%)}
+  .sidebar nav button,.sidebar nav button.active{position:relative;z-index:1;background:transparent!important;box-shadow:none!important}
+}
+[data-theme="glass"] .review-definition-tabs::before,[data-theme="glass"] .settings-tabs::before,[data-theme="glass"] .sidebar nav::before{background:rgb(224 235 248 / .72);box-shadow:inset 0 1px 0 rgb(255 255 255 / .7),0 3px 9px rgb(36 61 91 / .08)}
+
+@media(prefers-reduced-motion:reduce){.review-result-correct,.review-result-wrong,.recommended-rating{animation:none!important}.review-definition-tabs::before,.settings-tabs::before,.sidebar nav::before{transition:none!important}}
+
+/* 独立专项与日常计划保持视觉间隔。词对先折起，作答前不用翻过答案列表。 */
+.syn-entry,.syn-panel,.syn-tabs{border:1px solid var(--stroke);border-radius:var(--radius-card);background:var(--surface);color:var(--ink)}
+.plan-numbers .due-link{padding:9px 7px;min-height:48px;text-align:left;font-size:11px;color:var(--accent);border:1px solid var(--stroke);border-radius:10px;background:var(--soft)}
+.plan-numbers .due-link strong{color:inherit}
+.syn-confirm .dialog-footer{flex-wrap:wrap}.syn-confirm .dialog-footer .button{flex:1 0 auto}
+.syn-entry{width:100%;display:flex;align-items:center;gap:15px;min-height:78px;margin:18px 0 0;padding:14px 19px;text-align:left}
+.syn-entry strong{font-size:16px;font-weight:650}.syn-entry small,.syn-pairs small{display:block;margin-top:3px;color:var(--subtle);font-size:12px}
+.syn-entry>span:last-child{margin-left:auto;font-size:16px;color:var(--accent)}
+.syn-entry .syn-emblem{display:grid;place-items:center;flex:0 0 46px;height:46px;border-radius:14px;background:var(--soft);font:32px/1 Georgia,serif;color:var(--accent)}
+.syn-hub{max-width:720px;margin:0 auto 26px}.syn-hub h1{margin:8px 0 20px}.syn-hub .button,.syn-confirm .button{min-height:44px}
+.syn-hub>.button.quiet{padding-inline:0}.syn-hub #syn-examples{margin-top:12px}
+.syn-tabs{display:grid;grid-template-columns:1fr 1fr;padding:4px;gap:4px;border-radius:14px}
+.syn-tabs button{border:none;border-radius:10px;background:transparent;color:var(--subtle);min-height:46px;padding:6px 3px;font-size:14px}
+.syn-tabs button[aria-pressed="true"]{background:var(--soft);color:var(--accent);font-weight:650}.syn-tabs b{font-size:12px}
+.syn-panel{padding:18px 20px;margin-top:14px;font-size:14px;overflow-wrap:anywhere}
+.syn-panel>p:first-child{margin:0 0 14px}.syn-panel h2{margin:0;font-size:17px}.syn-panel>.button{width:100%}
+.syn-panel .syn-muted,.syn-panel #syn-state{color:var(--subtle);font-size:13px}.syn-panel progress{display:block;height:6px;margin:6px 0 14px}
+.syn-panel details{border-top:1px solid var(--line);margin-top:14px}.syn-panel summary{padding-top:14px;min-height:42px;font-weight:600}
+.syn-line{display:flex;align-items:center;justify-content:space-between;gap:12px}.syn-line>.button{flex-shrink:0}
+.syn-pairs .syn-line{padding:12px 0;border-bottom:1px solid var(--line)}.syn-pairs .syn-line:last-child{border:none}
+.syn-pairs b{font:600 18px Georgia,serif}.syn-confirm{max-width:440px}
+.syn-card .review-primary>p{font-size:13px;color:var(--subtle)}.syn-card .review-primary h1{font-size:clamp(21px,5.2vw,28px);letter-spacing:0;line-height:1.55;overflow-wrap:anywhere}
+.syn-card mark{color:var(--accent);border-radius:6px;background:var(--soft);box-decoration-break:clone;padding:0 3px}
+.syn-card .syn-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.syn-card .syn-choice{justify-content:flex-start;min-height:54px;gap:9px;white-space:normal;overflow-wrap:anywhere;text-align:left;font-size:16px;padding:10px 12px}
+.syn-card .syn-choice span{color:var(--muted);font-size:12px}.syn-card .syn-choice:disabled{opacity:.65}
+.syn-card .syn-choice.syn-right,.syn-card .syn-choice.syn-wrong{opacity:1}
+.syn-card .syn-choice.syn-right{color:var(--accent);background:var(--soft);border-color:var(--accent)}
+.syn-card .syn-choice.syn-wrong{color:var(--danger);background:var(--bad-bg);border-color:var(--danger)}
+.syn-result{padding:15px 0 8px;margin:16px 0 4px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.syn-result p{font-size:14px;line-height:1.65;margin:6px 0}.syn-result .button{min-height:44px}.syn-ok{color:var(--accent)}.syn-miss{color:var(--danger)}
+.syn-card #syn-next{width:100%;min-height:48px}.syn-end{padding-top:30px}.syn-end b{font-size:24px}.syn-end button{margin-top:10px}
+[data-theme="glass"] :is(.syn-entry,.syn-panel,.syn-tabs){background:var(--glass-light);backdrop-filter:blur(16px);border-color:var(--glass-border);box-shadow:0 8px 22px var(--glass-shadow)}
+@media(max-width:360px){.syn-card .syn-grid{grid-template-columns:1fr}.syn-panel{padding:14px}.syn-tabs button{font-size:13px}}
+@media(prefers-reduced-motion:no-preference){.syn-result{animation:content-enter 160ms ease-out both}}
+.entry-history .entry-list{display:flex;gap:6px;flex-wrap:wrap;max-height:22dvh;overflow:auto;margin:10px 0}
+.entry-history .entry-list button{max-width:100%;overflow-wrap:anywhere}
+.entry-history form{display:grid;gap:9px}
+.entry-history [data-undo][hidden]{display:none!important}
+.daily-meter progress::-webkit-progress-bar{background:var(--soft);border-radius:10px}
+.daily-meter progress::-webkit-progress-value{background:var(--accent);border-radius:10px}
+.daily-meter progress{appearance:none;border:0}
+@media(max-width:720px),(max-height:500px) and (orientation:landscape){
+  body.has-app-keyboard>#app-keyboard-portal{position:fixed;inset:auto 0 0;z-index:65;margin:0;max-height:none;overflow:hidden;touch-action:none;padding:6px 5px calc(6px + env(safe-area-inset-bottom))}
+  body.has-app-keyboard #app-keyboard-portal .spell-row{gap:4px;margin-block:0 4px}
+  body.has-app-keyboard #app-keyboard-portal .spell-key{height:clamp(31px,7dvh,46px);min-height:0;min-width:0}
+  body.has-app-keyboard #app-keyboard-portal .key-toolbar .spell-key{height:32px}
+  body.has-app-keyboard .review-card{margin-bottom:var(--key-height,280px)}
+  body.has-app-keyboard .spelling-entry #reveal{display:none}
+  body.has-app-keyboard #app-keyboard-portal .spell-row:last-child{margin-top:8px}
+  body.has-app-keyboard #spelling-answer{scroll-margin-bottom:var(--key-height,280px)}
+}
+@media(max-height:500px) and (orientation:landscape){
+  body.has-app-keyboard :is(.sidebar,.topbar){display:none!important}
+  body.has-app-keyboard main{margin:0!important;padding:8px!important;width:47vw!important}
+  body.has-app-keyboard>#app-keyboard-portal{left:auto;width:52vw}
+  body.has-app-keyboard .review-card{width:44vw;margin:0 auto 0 0}
+}
+.daily-meter{display:grid;gap:7px;margin-top:12px;font-size:13px;color:var(--ink)}
+.daily-meter progress{width:100%;height:7px;margin:0;accent-color:var(--accent)}
+.stage-track{display:flex;align-items:center;gap:5px;color:var(--muted)}
+.stage-track span{flex:1;text-align:center;border-radius:10px;padding:7px 2px;background:var(--soft);color:var(--ink);font-weight:600}
+.daily-meter small{font-size:12px;color:var(--muted)}
+.home-study-card .home-choice[open]>.home-choice-menu{max-height:var(--menu-room,210px)!important;overscroll-behavior:contain;box-sizing:border-box}
+.home-study-card .home-choice.opens-up[open]>.home-choice-menu{top:auto!important;bottom:calc(100% + 7px);transform-origin:bottom center}
+.review-card.steady-card,.sentence-puzzle.editing .sentence-translation,.sentence-puzzle.editing .sentence-answer .word-tile:not(.arrived){animation:none!important}
+/* 玻璃光照只改变表面，不创建浮层，保留菜单、滑动手势与固定键盘的定位。 */
+:root[data-theme="glass"]{
+  --glass-heavy:rgb(255 255 255 / .76);--glass-light:rgb(255 255 255 / .63);
+  --glass-control:rgb(255 255 255 / .79);--subtle:#506580;
+  --glass-rim:inset 0 1px 0 #ffffffab;
+  --glass-depth:0 6px 20px #2943650e;
+  --glass-sheen:linear-gradient(155deg,#ffffff26,transparent 65%);
+  --glass-blue:linear-gradient(150deg,#4a73af,#4068a4);
+}
+[data-theme="glass"] body{background:linear-gradient(155deg,#e6eef7,#f2f5f9 55%,#eaf0f6) fixed}
+[data-theme="glass"] :is(.home-study-card,.syn-panel,.syn-entry,.review-card,.word-list,.settings-section,.library-total-card){
+  background-image:var(--glass-sheen);border-color:#ffffffbf #ffffff75 #ffffff66 #ffffffad;
+  box-shadow:var(--glass-rim),var(--glass-depth);
+}
+[data-theme="glass"] :is(.home-choice summary,.home-add-word,.daily-meter .stage-track span,.plan-numbers>span){
+  background:linear-gradient(145deg,#e8eff766,#e8eff766);box-shadow:none;
+}
+[data-theme="glass"] :is(dialog,.home-study-card .home-choice[open]>.home-choice-menu){
+  background:var(--glass-sheen),rgb(245 250 255 / .91);color:var(--ink);
+  box-shadow:var(--glass-rim),0 10px 30px #1a36531a;
+}
+[data-theme="glass"] .action-cue-ring{inset:0;border-radius:14px;box-shadow:0 3px 16px #30528135}
+[data-theme="glass"] .action-cue-touch{background:radial-gradient(circle at 30% 20%,#a6e4ff,#4c78c4 62%);box-shadow:0 0 0 4px #ffffff5c,0 4px 12px #466ba34a}
+[data-theme="glass"] :is(.home-choice summary,.home-add-word,.syn-entry){--glass-base:linear-gradient(145deg,#e8eff766,#e8eff766)}
+[data-theme="glass"] dialog::backdrop{background:rgb(22 42 72 / .32)}
+[data-theme="glass"] dialog .dialog-footer{background:linear-gradient(165deg,#f5faffed,#eaf2fcef)}
+[data-theme="glass"] .button:is(.primary,.dark){
+  background:linear-gradient(165deg,#ffffff14,transparent 45%),var(--glass-blue);
+  box-shadow:inset 0 1px 1px #ffffff80,inset 0 -1px 0 #18376347,0 3px 9px #284e9a20;
+}
+@property --press-light{syntax:"<number>";inherits:false;initial-value:0}
+[data-theme="glass"] :is(.button,.select-trigger,.home-add-word,.syn-entry,summary,nav button,.home-choice-menu button):is(:active,.lit-glass):not(:disabled){
+  --press-light:.26;
+  background-image:radial-gradient(ellipse 98px 54px at var(--touch-x,50%) var(--touch-y,50%),rgb(255 255 255 / var(--press-light)),transparent),var(--glass-base,linear-gradient(135deg,#ffffff20,transparent))!important;
+}
+[data-theme="glass"] .button:is(.primary,.dark):is(:active,.lit-glass):not(:disabled){--glass-base:var(--glass-blue);--press-light:.09}
+@supports not (backdrop-filter:blur(1px)){:root[data-theme="glass"]{--glass-heavy:#f4f8fd;--glass-light:#f8fbff;--glass-control:#fff}}
+@media(prefers-reduced-transparency:reduce){:root[data-theme="glass"]{--glass-heavy:#f4f8fd;--glass-light:#f8fbff;--glass-control:#fff}}
+
+[data-theme="mono"] .review-card{border-width:1px}
+[data-theme="dark"] .daily-meter small{color:var(--ink)}
+@media(max-width:370px){.home-action-row .next-group-control{grid-template-columns:minmax(0,1fr)!important;gap:6px}.home-action-row .next-group-control label{display:flex;align-items:center;gap:5px}.home-action-row .next-group-control .home-next-group{white-space:normal;min-width:0;padding:10px 6px}.stage-track{font-size:11px}}
+@media(prefers-reduced-motion:no-preference){
+  .home-study-card .home-choice.opens-up[open]>.home-choice-menu{animation-name:rise-menu}
+  @keyframes rise-menu{from{opacity:0;transform:translateY(6px) scale(.98)}}
+  .syn-entry,[data-syn-tab],.home-choice summary,.home-choice-menu button{transition:scale .21s cubic-bezier(.2,1.6,.38,1),background-color .16s}
+  :is(.syn-entry,[data-syn-tab],.home-choice summary,.home-choice-menu button):active{scale:.972;transition-duration:65ms}
+  .steady-card :is(.choice-question,.recall-summary,.rating-area){animation:soft-answer .16s ease-out}
+  @keyframes soft-answer{from{opacity:.45;transform:translateY(3px)}}
+  @supports(transition-behavior:allow-discrete){dialog:not([open]){opacity:0}dialog{transition:opacity .13s,display .13s allow-discrete,overlay .13s allow-discrete}dialog:not([open]){pointer-events:none}}
+}
+
+.home-study-controls .short-round{width:100%;min-height:44px;margin:0;font-weight:650}
+.completion #more-review{white-space:normal}
+
+.completion.daily-finish{display:grid;gap:12px;justify-items:stretch;max-width:490px;margin:auto;padding:26px clamp(16px,5vw,36px)}
+.completion.daily-finish>strong{line-height:1;font-size:48px;color:var(--accent)}
+.completion.daily-finish p{margin:0 0 6px;font-size:14px}
+.completion.daily-finish label{display:flex;justify-content:center;align-items:center;gap:10px;margin:2px 0}
+.completion.daily-finish label input{margin:0;width:72px}
+.completion.daily-finish .button{margin:0;width:100%}
+
+.home-study-controls .end-round{margin:0;padding:0;border:0;min-width:0}
+.home-study-controls .end-round summary{cursor:pointer;font-size:14px;color:var(--muted);padding:12px 0}
+.home-study-controls .end-round p{display:block;margin:0 0 10px;font-size:14px;line-height:1.6;color:var(--ink)}

@@ -1,0 +1,321 @@
+/* 手机布局与轻量反馈。所有颜色引用主题token，三种外观共用同一套布局。
+ * Android原生容器已处理系统栏；env()同时兼容直接在移动浏览器打开的页面。
+ */
+.content-candidate{padding:16px;border:1px solid var(--stroke);border-radius:12px;margin:16px 0}
+.word-item{flex-shrink:0}
+.recovery-snapshot{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0;border-top:1px solid var(--stroke);margin-top:12px}
+.recovery-snapshot p{flex-basis:100%;margin:0 0 4px}
+/* 类词块游戏的两种输入方式：保持点击区域稳定，提交后整块收起。 */
+.review-card[data-review-type="context"]{animation:none}
+.sentence-answer,.sentence-bank{display:flex;flex-wrap:wrap;align-content:flex-start;gap:9px;padding:14px 0;overflow-wrap:anywhere}
+.sentence-answer{min-height:112px;border-top:1px solid var(--stroke);border-bottom:2px solid var(--stroke);margin-top:16px}
+.sentence-answer>.hint{align-self:center;line-height:1.7}
+.word-tile,.spell-key{font:inherit;color:var(--ink);border:1px solid var(--stroke);background:var(--surface);border-radius:10px;box-shadow:0 3px 0 var(--stroke);touch-action:manipulation;cursor:pointer}
+.word-tile{padding:9px 13px;min-height:44px;max-width:100%;font-size:16px;line-height:1.4;overflow-wrap:anywhere}
+.word-tile.chosen{background:var(--soft);border-color:var(--green)}
+.word-tile:active,.spell-key:active{transform:translateY(2px);box-shadow:0 1px 0 var(--stroke)}
+.tile-placeholder{visibility:hidden}
+.sentence-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.sentence-actions .button.primary{margin-left:auto}
+.sentence-actions #skip-input{flex-basis:100%}
+.spelling-answer{padding:14px 12px;min-height:58px;border:2px solid var(--stroke);border-radius:12px;background:var(--surface);font-family:ui-monospace,monospace;font-size:24px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.spell-caret{color:var(--green)}
+.spelling-keyboard{padding:14px 0 18px;user-select:none;-webkit-user-select:none}
+.spell-row{display:flex;justify-content:center;gap:5px;margin:0 0 8px}
+.spell-key{min-width:0;min-height:44px;flex:1;padding:8px 2px;font-size:17px;text-align:center}
+.spell-row:nth-child(2){margin-left:5%;margin-right:5%}
+.spell-row:nth-child(3){margin-left:10%;margin-right:10%}
+.spell-extra{flex-wrap:wrap}
+.spell-extra .spell-key{flex:0 0 32px}
+.spell-tools .spell-key{font-size:11px;padding:8px 2px}
+.spell-tools .spell-space{flex:2}
+.spell-key[aria-pressed="true"]{background:var(--soft);color:var(--green)}
+.spelling-entry #reveal{width:100%}
+.review-speak{min-height:36px;padding:6px 9px!important;color:var(--accent)!important}.review-speak-prompt{margin:2px 0 8px}
+.spelling-entry #skip-input{width:100%;margin-top:8px;font-size:12px}
+.review-card[data-review-type="spelling"] .review-primary h1{font-size:21px;line-height:1.5;max-height:144px;overflow-y:auto}
+@media(max-width:400px){.spelling-keyboard .spell-row{gap:4px}.spelling-keyboard .spell-key{min-height:42px;font-size:15px}.spelling-keyboard .spell-tools .spell-key{font-size:10px}.word-tile{padding:8px 10px}}
+.candidate-field{display:grid;grid-template-columns:24px 1fr;gap:6px 10px;margin:12px 0;align-items:start}
+.candidate-field input{width:18px;height:18px;margin:3px 0}
+.candidate-field span{grid-column:2;white-space:pre-wrap;font-size:14px;line-height:1.65}
+.ai-cache-note{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0;padding:10px 12px;border:1px solid var(--stroke);border-radius:10px;background:var(--soft)}.ai-cache-note p{margin:0}.ai-cache-note .button{flex:0 0 auto}
+#ai-key-dialog{width:min(480px,92vw)}
+#ai-key-dialog label{display:block;margin:12px 0}
+#ai-key-dialog input{display:block;width:100%}
+
+/* 提示浮在页面上，不再把整个首页向下推。普通提示由界面控制器自动收起。 */
+#notice.visible{position:fixed;z-index:90;top:calc(16px + env(safe-area-inset-top));left:50%;width:calc(100% - 32px);max-width:560px;transform:translateX(-50%);display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:12px 16px;border:1px solid var(--stroke);border-radius:12px;box-shadow:0 8px 28px #00000018;animation:notice-enter .18s ease-out both}
+#notice button{flex-shrink:0;min-width:32px;min-height:32px;padding:2px 6px;border:0;border-radius:8px;background:transparent;color:inherit}
+
+/* 当前题的答案是视觉中心；其他学习笔记通过details按需打开。 */
+.review-primary{margin:14px 0 16px;overflow-wrap:anywhere}
+.review-primary h1{margin:8px 0;line-height:1.45}
+.review-meaning{font-size:19px;font-weight:600;line-height:1.6;margin:8px 0;white-space:pre-wrap}
+.review-reference{margin:12px 0;color:var(--ink);font-size:18px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.review-reference>strong{display:block;font-size:26px;line-height:1.45}
+.review-card[data-review-type="pos"] .review-reference .badge{font-size:14px;padding:6px 10px}
+.review-reference .english-word{margin:4px 0;font-size:36px}
+.review-response{margin:12px 0;padding:10px 12px;border-radius:10px;background:var(--soft);font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto}
+.answer-entry,.answer-entry form{margin:14px 0 0}
+.answer-entry label,.answer-entry .answer-label{display:block;margin:0 0 12px;font-size:12px;color:var(--subtle)}
+.answer-entry textarea{margin-top:6px;min-height:70px}
+.answer-entry .button.primary{min-height:44px}
+.rating-area{margin:14px 0 0}
+.rating-area>.hint{margin:0 0 10px}
+.ratings{gap:8px}
+.ratings .button{min-height:58px;border-radius:10px;line-height:1.4}
+.ratings [data-rating="again"]{color:var(--danger)}
+.ratings small{margin-top:3px}
+.review-notes{margin-top:18px;border-top:1px solid var(--stroke);padding-top:10px}
+.review-notes>summary,.review-notes details>summary{min-height:44px;padding:10px 0;color:var(--subtle);font-size:13px}
+.review-notes p{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.review-notes .note-grid{gap:14px}
+.learn-paths{margin:20px 0}
+.learn-paths>summary{display:list-item;min-height:44px;padding:10px 0;color:var(--subtle);font-size:13px}
+.learn-paths .path-grid{margin:10px 0 0}
+.practice-controls{margin:0 0 16px}
+.practice-controls .theme-label{font-size:12px;gap:10px}
+.practice-controls select{min-height:44px}
+
+/* 仅在进入和点击时给反馈，阅读中的正文保持静止；不动画字号或元素高度。 */
+.button,nav button,.word-item{transition:background-color .16s ease,border-color .16s ease,transform .12s ease}
+.button:active:not(:disabled),nav button:active{transform:scale(.98)}
+.review-card,.word-detail{animation:card-enter .18s ease-out both}
+dialog[open]{animation:dialog-enter .16s ease-out both}
+.learn-paths[open] .path-grid{animation:content-enter .16s ease-out both}
+@keyframes card-enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes dialog-enter{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes content-enter{from{opacity:.35}to{opacity:1}}
+@keyframes notice-enter{from{opacity:0;transform:translate(-50%,-6px)}to{opacity:1;transform:translate(-50%,0)}}
+
+@media(max-width:720px){
+  button,.button,summary,select{min-height:44px}
+  body{overflow-wrap:break-word}
+  main{margin:0;padding:0 16px calc(96px + env(safe-area-inset-bottom))}
+
+  /* 品牌与操作区各一行；主导航移到底部，首屏优先留给今天要做的事。 */
+  .sidebar{position:static;width:100%;padding:calc(12px + env(safe-area-inset-top)) 18px 6px;border:0}
+  .brand{gap:9px;min-height:36px;font-size:20px;letter-spacing:1px}
+  .brand-icon{width:32px;height:34px;border-radius:10px;font-size:18px}
+  .brand small{display:none}
+  .sidebar nav{position:fixed;z-index:40;inset:auto 0 0;display:flex;align-items:stretch;justify-content:space-between;gap:4px;margin:0;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--stroke);box-shadow:0 -5px 22px #00000005}
+  .sidebar nav button{flex:1;min-width:0;display:grid;place-items:center;padding:10px 4px;border-radius:12px;text-align:center;font-size:12px;line-height:1.4;white-space:nowrap}
+  .sidebar nav button.active{font-weight:650}
+  .sidebar nav button span,.sidebar-note{display:none}
+  body.keyboard-open .sidebar nav{visibility:hidden;pointer-events:none;transform:translateY(110%)}
+  body.keyboard-open main{padding-bottom:20px}
+  .topbar{height:auto;min-height:0;display:block;margin:0 0 16px;padding:2px 0 8px;border:0}
+  .topbar>span{display:none}
+  .top-actions{width:100%;display:flex;align-items:stretch;justify-content:space-between;flex-wrap:nowrap;gap:8px}
+  .top-actions>.button,.top-actions>.theme-label{flex:1;min-width:0;margin:0}
+  .top-actions .button{padding:8px 7px;font-size:12px;line-height:1.3;gap:4px;border-radius:10px}
+  .top-actions>.button:first-child:not(.primary){font-size:11px}
+  .top-actions .theme-label{font-size:0;display:flex}
+  .top-actions .theme-label select{width:100%;max-width:none;min-height:44px;padding:8px 5px;font-size:12px;border-radius:10px}
+
+  .page-heading{margin-bottom:16px}
+  .page-heading>.eyebrow{display:none}
+  .page-heading h1{font-size:25px;line-height:1.35;margin:4px 0 6px;letter-spacing:0}
+  .page-heading p{font-size:12px;line-height:1.6;margin:4px 0}
+  .hero{min-height:0;padding:20px;border-radius:17px;gap:12px}
+  .hero .eyebrow{font-size:10px;letter-spacing:1px}
+  .hero h2{font-size:21px;line-height:1.45;margin:10px 0 8px}
+  .hero p{font-size:12px;line-height:1.65;margin:8px 0 16px}
+  .hero .button{min-height:46px;width:100%;min-width:0;border-radius:11px;font-size:14px}
+  .hero small{font-size:10px;line-height:1.5;margin-top:8px}
+  .metrics{margin:20px 0 22px;gap:0}
+  .metrics>div{padding:0 12px}
+  .metrics span{font-size:11px}
+  .metrics strong{font-family:inherit;font-size:28px;line-height:1.4;font-weight:600;margin-top:2px}
+  .metrics small{display:block;font-size:10px;font-weight:400;line-height:1.5;white-space:nowrap}
+  .practice-controls{display:flex;align-items:center;margin:0 0 12px;padding:0}
+  .practice-controls .theme-label{width:100%;font-size:12px;gap:10px;white-space:nowrap}
+  .practice-controls .theme-label select{flex:1;min-width:0;max-width:none;min-height:44px;padding:8px 12px;font-size:14px;border-radius:10px}
+  .learn-paths{margin:18px 0 10px}
+  .learn-paths>summary{font-size:12px;min-height:44px}
+  .path-grid{gap:8px}
+  .path{padding:12px 14px;grid-template-columns:32px 1fr;border-radius:11px}
+  .path>span{font-size:22px}
+  .path h3{font-size:14px;margin:1px 0 4px}
+  .path p{font-size:12px;line-height:1.6}
+  .empty-actions{gap:8px;margin-top:14px}
+  .empty-actions>span{line-height:1.6}
+
+  /* 搜索不挤出屏幕，结果列表和单词详情各有清晰边界。 */
+  .library-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin-bottom:14px}
+  .search-label{min-width:0;max-width:none;font-size:11px}
+  .library-toolbar .button{padding:9px 11px;font-size:12px;border-radius:10px}
+  .library-layout{gap:16px}
+  .word-list{max-height:220px;padding:5px;border-radius:13px;overscroll-behavior:contain}
+  /* 限高列表滚动，不让flex把每张卡压成一条线后溢出叠字。 */
+  .word-item{flex:0 0 auto;min-width:0;width:100%;padding:11px 12px;border-radius:10px;overflow:hidden}
+  .word-item strong{font-size:23px;line-height:1.35}
+  .word-item span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;line-height:1.55}
+  .word-item small{display:block;font-size:10px;line-height:1.5;margin-top:5px}
+  .word-detail{padding:18px;border-radius:15px}
+
+  /* 复习时隐藏全局导航，返回和进度足够完成当前任务。 */
+  body.is-reviewing .sidebar,body.is-reviewing .topbar{display:none}
+  body.is-reviewing main{padding-top:calc(8px + env(safe-area-inset-top));padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+  .review-heading{gap:12px;min-height:44px;font-size:11px}
+  .review-heading .button{font-size:12px;padding:8px 0}
+  progress{margin:6px 0 14px;height:4px}
+  .review-card{padding:20px;border-radius:18px}
+  .review-primary{margin:10px 0 14px}
+  .review-card h1{font-size:23px;line-height:1.55;margin:8px 0}
+  .review-card h1.english-word,.review-card[data-review-type="pos"] h1{font-size:36px;line-height:1.3}
+  .review-meaning{font-size:17px;line-height:1.6;margin:7px 0}
+  .review-reference{font-size:18px;line-height:1.55;margin:10px 0}
+  .review-reference .english-word{font-size:32px}
+  .review-response{font-size:12px;max-height:120px;margin:10px 0;padding:9px 11px}
+  .answer-entry textarea{min-height:68px;font-size:16px}
+  .review-card[data-review-type="usage"] .answer-entry textarea{min-height:110px}
+  .answer-entry .button.primary{width:100%;font-size:14px;border-radius:10px}
+  .rating-area{margin-top:12px}
+  .rating-area>.hint{font-size:11px;line-height:1.5;margin-bottom:9px}
+  .ratings{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .ratings .button{min-height:58px;padding:9px 6px;font-size:12px}
+  .ratings small{font-size:10px;line-height:1.3}
+  .review-notes{margin-top:16px;padding-top:6px}
+  .review-notes>summary,.review-notes details>summary{font-size:12px}
+
+  dialog{max-height:calc(100dvh - 24px);width:calc(100% - 24px);padding:18px;border-radius:18px;overscroll-behavior:contain}
+  .dialog-head .eyebrow{display:none}
+  .dialog-head h2{font-size:20px}
+  .quick-word-label{margin-top:16px}
+  .quick-word-label input{font-size:24px;padding:12px}
+  .auto-preview{padding:14px;margin-top:12px}
+  .auto-preview strong{font-size:16px}
+  .provider-panel{padding-top:12px;margin-top:14px}
+  .provider-panel>summary{padding:10px 0;font-size:13px;line-height:1.5}
+  .provider-panel summary .hint{font-size:10px;margin-left:5px}
+  .quick-links{gap:8px;margin-top:12px}
+  .dialog-footer{margin-top:18px;gap:8px}
+  .dialog-footer .button{min-width:90px}
+  .content-candidate{padding:12px;border-radius:11px;margin:12px 0}
+  .content-candidate h3{font-size:14px}
+  input,textarea,select{font-size:16px}
+  #notice.visible{top:calc(10px + env(safe-area-inset-top));font-size:12px;line-height:1.5;padding:10px 13px}
+}
+
+/* 关闭系统动画时，卡片、提示、按钮和展开内容都保持静态。 */
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+/* 长句作答使用只读展示区，限制高度以保留键盘空间。 */
+.spelling-answer{max-height:150px;overflow-y:auto}
+.review-card[data-review-type="usage"] .review-primary h1,.review-card[data-review-type="transfer"] .review-primary h1,.review-card[data-review-type="synonym"] .review-primary h1,.review-card[data-review-type="morphology"] .review-primary h1{font-size:21px;line-height:1.5;max-height:144px;overflow-y:auto}
+/* 触控点击没有浏览器蓝框；键盘导航仍保留清晰焦点。 */
+button,a,summary,[role="button"]{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button:focus:not(:focus-visible),a:focus:not(:focus-visible),summary:focus:not(:focus-visible){outline:none}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.button:active:not(:disabled),.select-trigger:active{transform:scale(.97);filter:brightness(.95)}
+.native-select-source{display:none!important}
+.select-trigger{min-height:44px;justify-content:space-between;white-space:nowrap}
+.app-modal{inset:max(12px,8dvh) 0 auto;margin:0 auto;width:min(520px,calc(100% - 28px));padding:22px;border-radius:18px!important;box-shadow:0 24px 80px #0004;animation:sheet-in .2s ease-out}
+.app-modal::backdrop{background:#10152280;backdrop-filter:blur(4px)}
+.modal-message{white-space:pre-wrap;line-height:1.7;font-size:14px;overflow-wrap:anywhere}
+.choice-list{display:grid;gap:8px;max-height:60vh;overflow:auto}.choice-list .button{justify-content:flex-start;padding:14px;min-height:48px;border-color:transparent}.choice-list [aria-selected="true"]{background:var(--soft);color:var(--accent);font-weight:650}.choice-list [aria-selected="true"]::after{content:'✓';margin-left:auto}
+.settings-modal{inset:12px 0 auto;height:min(620px,calc(100dvh - 24px));overflow:hidden}.settings-modal[open]{display:flex;flex-direction:column}.settings-modal .dialog-head{flex:0 0 auto}.settings-tabs{display:flex;flex:0 0 auto;gap:6px;background:var(--bg);padding:5px;border-radius:14px;margin:18px 0}.settings-tabs button{flex:1;border:0;font-size:13px;padding:10px 5px;background:transparent}.settings-tabs [aria-selected="true"]{background:var(--surface);box-shadow:0 2px 8px #0001;color:var(--accent)}
+.settings-body{display:grid;align-content:start;gap:12px;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}.settings-body>.button{min-height:48px;justify-content:flex-start}.settings-version{font-size:25px;font-weight:650}.settings-body details{padding-top:12px;border-top:1px solid var(--stroke)}.settings-body label{display:block;margin:16px 0;font-size:13px}
+@keyframes sheet-in{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+/* 四排键位与工具栏固定在底部，答案区仍可滚动和定位光标。 */
+.spelling-keyboard{background:var(--bg);border:1px solid var(--stroke);border-radius:18px;padding:8px;margin-top:16px}
+.spelling-keyboard .spell-row{margin:0 0 6px;gap:5px}.spelling-keyboard .spell-row:nth-child(3){margin-left:4%;margin-right:4%}
+.spelling-keyboard .spell-key{height:44px;min-height:44px;font-size:18px;padding:4px 0;box-shadow:0 2px 0 var(--stroke);border-radius:7px}.spelling-keyboard .key-control{font-size:13px;flex:1.5;background:var(--soft)}.spelling-keyboard [data-key=" "]{flex:4;font-size:13px}.spelling-keyboard .key-submit{flex:1.8;background:var(--accent);color:var(--on-accent);font-size:14px}
+.key-toolbar{display:flex;align-items:center;gap:5px;margin-bottom:8px}.key-toolbar>span{font-size:12px;color:var(--muted);margin-right:auto}.key-toolbar .spell-key{flex:0 0 auto;height:32px;min-height:32px;padding:0 8px;font-size:11px;border:0;box-shadow:none}
+.spelling-answer{font-family:inherit;font-size:22px;font-weight:500;cursor:text}.spell-caret{display:inline-block;width:2px;overflow:visible;font-weight:400;color:var(--accent)}
+@media(max-width:700px){.has-app-keyboard .spelling-keyboard{position:fixed;z-index:65;left:0;right:0;bottom:0;border-radius:18px 18px 0 0;margin:0;padding:8px 7px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -5px 30px #0000000b}.has-app-keyboard main{padding-bottom:300px!important}.has-app-keyboard .sidebar nav{display:none!important}.app-modal{max-height:85dvh;padding:18px}.spelling-entry #skip-input{margin-bottom:8px}}
+@media(prefers-reduced-motion:reduce){.app-modal{animation:none}.button:active{transform:none}}
+
+html[data-input-mode="pointer"] button:focus,html[data-input-mode="pointer"] summary:focus{outline:none!important}
+.recommended-rating{box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 20%,transparent)}
+
+.native-notice{position:fixed;z-index:1000;bottom:calc(22px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:14px 18px;width:max-content;max-width:calc(100% - 32px);border:1px solid var(--stroke);background:var(--surface);color:var(--ink);border-radius:14px;box-shadow:0 8px 30px #0003;font-size:14px;pointer-events:none}
+
+/* 放在 body 中的键盘不受题卡入场动画的 transform 影响。 */
+@media(max-width:700px){body.has-app-keyboard>#app-keyboard-portal{position:fixed;inset:auto 0 0;z-index:65;max-height:45dvh;overflow-y:auto;margin:0;border-radius:18px 18px 0 0;padding:8px 7px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -5px 30px #00000018}body.has-app-keyboard .review-card{padding-bottom:24px}}
+.word-suggestions[hidden]{display:none!important}.word-suggestions{display:grid;gap:4px;max-height:280px;overflow:auto;margin:6px 0 12px;padding:6px;border:1px solid var(--stroke);border-radius:12px;background:var(--surface)}.word-suggestion{display:grid;grid-template-columns:minmax(88px,.7fr) minmax(0,1.6fr);grid-template-areas:"word meaning" "word pos";align-items:center;column-gap:12px;min-height:52px;width:100%;padding:8px 10px;border:0;border-radius:8px;text-align:left;background:transparent;color:var(--ink)}.word-suggestion strong{grid-area:word;font-size:16px}.word-suggestion span{grid-area:meaning;font-size:12px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.word-suggestion small{grid-area:pos;font-size:10px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.word-suggestion:hover,.word-suggestion.selected{background:var(--soft)}
+
+/* 每日学习计划与词库状态归类。 */
+.study-plan-card{display:grid;grid-template-columns:minmax(220px,1fr) 1.4fr;gap:18px;align-items:center;padding:22px 25px;margin:0 0 22px;border:1px solid var(--stroke);border-radius:15px;background:var(--surface)}.study-plan-card h2{margin:5px 0}.study-plan-card p{font-size:12px;color:var(--muted)}.plan-numbers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.plan-numbers span{padding:12px;border-radius:10px;background:var(--soft);font-size:11px;color:var(--muted)}.plan-numbers strong{display:block;font:25px Georgia,serif;color:var(--ink)}.study-plan-card details{grid-column:1/-1;border-top:1px solid var(--stroke);padding-top:12px}.plan-inputs{display:flex;align-items:end;gap:10px;margin-top:12px}.plan-inputs label{font-size:11px;color:var(--muted)}.plan-inputs input{width:110px;margin-top:5px}.library-dashboard{display:grid;grid-template-columns:minmax(230px,.8fr) 1.7fr;gap:12px;margin-bottom:14px}.library-total-card,.library-stage{border:1px solid var(--stroke);background:var(--surface);color:var(--ink);text-align:left}.library-total-card{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:18px 20px;border-radius:15px}.library-total-card span{display:grid;gap:3px}.library-total-card small{font-size:9px;letter-spacing:1.5px;color:var(--muted)}.library-total-card b{font-size:16px}.library-total-card em{font-size:10px;font-style:normal;color:var(--muted)}.library-total-card>strong{font:42px Georgia,serif}.library-total-card.active,.library-stage.active{border-color:var(--accent);background:var(--soft)}.library-stage-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.library-stage{display:flex;justify-content:space-between;align-items:center;gap:7px;padding:12px;border-radius:12px}.library-stage span{display:grid;gap:3px}.library-stage b{font-size:12px}.library-stage small{font-size:9px;color:var(--muted);line-height:1.35}.library-stage strong{font:24px Georgia,serif}.library-organizer{margin-bottom:14px;padding:0 14px;border:1px solid var(--stroke);border-radius:12px;background:var(--surface)}.library-organizer>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;font-weight:600}.library-organizer>summary small{font-size:10px;font-weight:400;color:var(--muted)}.library-filters{display:flex;gap:10px;padding:0 0 14px}.library-filters label{font-size:11px;color:var(--muted)}.library-filters select{display:block;margin-top:5px;min-height:40px}.word-item-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.word-item-top>span{margin:0}.memory-status{display:inline-flex;align-items:center;padding:3px 7px;border-radius:999px;font-size:10px;white-space:nowrap;background:var(--soft);color:var(--muted)}.memory-status.due{background:#fff0e8;color:#a44b24}.memory-status.learning,.memory-status.new{background:#edf1ff;color:#4665c8}.memory-status.reviewing{background:#f1ebff;color:#7652a8}.memory-status.mastered{background:#e5f5eb;color:#28734a}.memory-status.waiting{background:#eef0f4;color:#697386}.memory-progress{margin:15px 0 20px;padding:14px;border-radius:12px;background:var(--soft)}.memory-progress>div{display:flex;align-items:baseline;gap:8px}.memory-progress strong{font-size:18px}.memory-progress span,.memory-progress p{font-size:11px;color:var(--muted)}.memory-progress progress{margin:9px 0 4px}
+@media(max-width:700px){.study-plan-card{grid-template-columns:1fr;padding:16px;margin-bottom:16px}.plan-numbers{grid-template-columns:repeat(3,1fr)}.plan-numbers span{padding:9px 7px}.plan-numbers strong{font-size:21px}.study-plan-card details{grid-column:1}.plan-inputs{display:grid;grid-template-columns:1fr 1fr}.plan-inputs input{width:100%}.plan-inputs .button{grid-column:1/-1}.library-dashboard{grid-template-columns:1fr}.library-total-card{padding:14px 16px}.library-total-card>strong{font-size:36px}.library-stage-grid{grid-template-columns:1fr 1fr}.library-stage{min-height:67px;padding:10px}.library-organizer{padding:0 11px}.library-filters{display:grid;grid-template-columns:1fr;gap:7px}.library-filters label{display:grid;grid-template-columns:80px 1fr;align-items:center}.library-filters .select-trigger{width:100%;font-size:12px;padding:7px}.library-toolbar{align-items:stretch}.library-toolbar .search-label{flex-basis:100%;max-width:none}.library-toolbar .button{flex:1}.word-item-top strong{min-width:0;overflow:hidden;text-overflow:ellipsis}.memory-progress{margin-top:12px}}
+
+/* 首页下拉内容从触发点展开，按钮和选项在松手后平滑回弹。 */
+details[open] > :not(summary){animation:dropdown-open 190ms var(--press-ease) both;transform-origin:top center}
+.library-organizer[open] > .library-filters,.provider-panel[open] > *:not(summary),.home-study-card details[open] > *:not(summary){animation-name:dropdown-open}
+@keyframes dropdown-open{from{opacity:0;transform:translateY(-6px) scaleY(.96)}to{opacity:1;transform:translateY(0) scaleY(1)}}
+.button:not(:disabled),.word-item,.library-quick-tab,.library-filter-toggle,.word-suggestion,.select-trigger,summary{transition:transform 130ms var(--press-ease),background-color 160ms var(--press-ease),box-shadow 180ms var(--press-ease),border-color 160ms var(--press-ease)}
+.button:active:not(:disabled),.word-item:active,.library-quick-tab:active,.library-filter-toggle:active,.word-suggestion:active,.select-trigger:active,summary:active{transform:translateY(2px) scale(.985)}
+.word-input-keyboard{display:grid;gap:6px;margin-top:10px;padding:8px;border:1px solid var(--stroke);border-radius:14px;background:var(--bg);animation:dropdown-open 180ms var(--press-ease) both}
+.cloud-auth-hint{margin:14px 0 0!important;padding:10px 12px;border-radius:10px;background:var(--soft);font-size:12px!important;line-height:1.6}
+.cloud-check-actions{margin:10px 0 14px}.ai-batch-card{margin:16px 0;padding:16px;border:1px solid var(--line);border-radius:var(--radius-card,18px);background:var(--soft)}.ai-batch-card strong{font-size:16px}.ai-batch-card p{margin:7px 0;line-height:1.65}.ai-batch-card progress{display:block;width:100%;height:8px;margin:14px 0 8px;accent-color:var(--accent)}.ai-batch-card progress[hidden]{display:none}
+.word-key-row,.word-key-tools{display:flex;gap:5px}.word-key{flex:1;min-width:0;min-height:40px;padding:7px 3px;border:1px solid var(--stroke);border-radius:9px;background:var(--surface);color:var(--ink);box-shadow:0 2px 0 var(--stroke);touch-action:manipulation}.word-key-tools .word-key:first-child{flex:2}.word-key-tools .word-key:last-child{flex:1.2}.word-key:active{transform:translateY(2px) scale(.98);box-shadow:0 0 0 var(--stroke)}
+@media(max-width:420px){.word-key{min-height:38px;font-size:13px}.word-input-keyboard{margin-left:-4px;margin-right:-4px}}
+
+/* 添加词弹窗在部分 Android WebView 会被自动放大；独立锁定字号和纵向节奏。 */
+@media(max-width:700px){html{-webkit-text-size-adjust:100%;text-size-adjust:100%}#editor{height:auto!important;max-height:calc(100dvh - 24px);padding:16px!important;overflow-y:auto;overscroll-behavior:contain}#editor .dialog-head{margin-bottom:14px}#editor .quick-word-label{margin-top:0;font-size:15px}#editor .quick-word-label input{min-height:52px;margin-top:7px;padding:10px 12px;font-size:18px!important;line-height:1.35}#editor .online-toggle{display:flex;align-items:center;gap:8px;min-height:42px;margin:10px 0 0;font-size:14px}#editor input[type="checkbox"]{display:grid!important;place-content:center;flex:0 0 22px!important;width:22px!important;height:22px!important;margin:0!important;padding:0!important;appearance:none;-webkit-appearance:none;border:2px solid var(--accent)!important;border-radius:6px!important;background:var(--surface)!important;box-shadow:none!important}#editor input[type="checkbox"]::before{content:'✓';font-size:15px;font-weight:700;color:var(--on-accent);transform:scale(0);transition:transform 120ms var(--press-ease)}#editor input[type="checkbox"]:checked{background:var(--accent)!important}#editor input[type="checkbox"]:checked::before{transform:scale(1)}#editor .provider-panel{margin-top:8px;padding-top:8px}#editor .provider-panel>summary{display:flex;align-items:center;min-height:46px;padding:7px 0;font-size:15px;line-height:1.35}#editor .provider-panel summary .hint{margin-left:auto;font-size:11px;text-align:right}#editor .dialog-footer{position:static;margin:18px 0 0;padding:0;background:transparent;backdrop-filter:none;border:0}}
+
+/* 添加单词也使用底部应用内键盘：表单本身可滚动，键位不会被内容推离拇指区域。 */
+@media(max-width:700px){body.has-word-input-keyboard>.word-input-keyboard{position:fixed;z-index:80;inset:auto 0 0;max-height:43dvh;overflow:hidden;margin:0;padding:8px 7px calc(8px + env(safe-area-inset-bottom));border-radius:18px 18px 0 0;box-shadow:0 -7px 28px #17243a20}body.has-word-input-keyboard #editor{padding-bottom:280px!important}body.has-word-input-keyboard #editor .dialog-footer{margin-bottom:8px}}
+
+/* 首页两个筛选器是锚定式选项卡：菜单从本身下方出现，不再唤起会改变页面焦点的系统下拉框。 */
+.home-study-controls .practice-controls{align-items:start}
+.home-study-card .home-choice{position:relative;z-index:2;grid-column:auto!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important;min-width:0}
+.home-study-card .home-choice[open]{z-index:12}
+.home-choice>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:8px 11px;border:1px solid var(--stroke);border-radius:var(--radius-control);background:var(--surface);color:var(--ink);cursor:pointer;list-style:none;font-size:12px;box-shadow:0 1px 0 #00000008;transition:border-color var(--state-change) var(--press-ease),box-shadow var(--state-change) var(--press-ease),transform var(--press-fast) ease-out}
+.home-choice>summary::-webkit-details-marker{display:none}.home-choice>summary::after{content:'⌄';color:var(--muted);transition:transform var(--state-change) var(--press-ease)}.home-choice[open]>summary{border-color:var(--accent);box-shadow:0 5px 18px color-mix(in srgb,var(--accent) 12%,transparent)}.home-choice[open]>summary::after{transform:rotate(180deg)}.home-choice>summary strong{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home-study-card .home-choice[open]>.home-choice-menu{position:absolute;z-index:30;top:calc(100% + 7px);left:0;right:0;display:grid;gap:3px;max-height:260px;overflow:auto;padding:6px;border:1px solid var(--stroke);border-radius:14px;background:color-mix(in srgb,var(--surface) 96%,transparent);box-shadow:0 16px 34px #17243a20;backdrop-filter:blur(16px);transform-origin:top center;animation:home-choice-in 150ms var(--press-ease) both}
+.home-choice-menu button{min-height:40px;padding:8px 10px;border:0;border-radius:9px;background:transparent;color:var(--ink);text-align:left;font:inherit}.home-choice-menu button.active{background:var(--soft);color:var(--accent);font-weight:650}.home-choice-menu button.active::after{content:'✓';float:right}@keyframes home-choice-in{from{opacity:0;transform:translateY(-5px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+
+/* 句子排序：提示按需展开；词块可点击，也可拖到答案区并在已选词块间重排。 */
+.sentence-translation-toggle{display:inline-flex;align-items:center;gap:8px;min-height:36px;margin:2px 0;padding:6px 0;border:0;background:transparent;color:var(--accent);font:inherit;font-size:13px}.sentence-translation-toggle span{font-size:11px;color:var(--muted)}.sentence-translation{margin:7px 0 2px;padding:10px 12px;border-left:3px solid var(--accent);border-radius:0 10px 10px 0;background:var(--soft);font-size:13px;line-height:1.65;animation:content-enter 160ms var(--press-ease) both}
+.word-tile{user-select:none;-webkit-user-select:none}.word-tile[draggable="true"]{cursor:grab}.word-tile.dragging,.word-tile.touch-dragging{opacity:.48;transform:scale(.96)!important}.word-tile.drag-over{border-color:var(--accent)!important;background:var(--soft)!important;box-shadow:inset 3px 0 0 var(--accent)!important}.sentence-answer,.sentence-bank{min-height:58px}.sentence-answer{transition:border-color var(--state-change) var(--press-ease),background-color var(--state-change) var(--press-ease)}.sentence-answer:has(.drag-over){border-color:var(--accent)}.sentence-answer .word-tile{animation:tile-arrive 170ms var(--press-ease) both}@keyframes tile-arrive{from{opacity:0;transform:translateY(7px) scale(.94)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(max-width:720px){.home-study-controls .practice-controls{grid-template-columns:1fr!important}.home-choice-menu{max-height:220px}.sentence-answer,.sentence-bank{gap:8px}.word-tile{touch-action:manipulation}}
+@media(prefers-reduced-motion:reduce){.home-choice-menu,.sentence-translation,.sentence-answer .word-tile{animation:none!important}}
+.question-word{display:inline;font:inherit;color:inherit;line-height:inherit;letter-spacing:inherit;padding:0;margin:0;border:0;border-radius:3px;background:transparent;box-shadow:none;cursor:pointer;text-align:inherit;touch-action:manipulation}
+.question-word:active{background:var(--soft);color:var(--accent)}
+.question-word:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#question-word-dialog{max-width:min(90vw,440px)}
+.sentence-drop-marker{position:fixed;display:block;width:3px;border-radius:3px;background:var(--accent);box-shadow:0 0 0 2px var(--soft);pointer-events:none;z-index:1000}
+.sentence-drop-marker[hidden]{display:none}
+body:not(.is-reviewing) #app-keyboard-portal,body:not(.has-app-keyboard) #app-keyboard-portal{display:none!important}
+.question-explanation{margin:18px 0;padding:16px;border:1px solid var(--stroke);border-radius:14px;background:var(--soft)}
+.question-explanation h3{font-size:16px;margin:0 0 10px}.question-explanation p{line-height:1.8;white-space:pre-wrap;margin:8px 0}
+.question-tools{display:flex;justify-content:space-between;align-items:center;gap:12px}.question-tools>.button{font-size:13px;min-height:40px}
+#question-audit{width:min(500px,calc(100vw - 28px));padding:22px;max-height:calc(100dvh - 32px);overflow:auto}
+#question-audit p,.audit-result{line-height:1.75}.audit-result p{white-space:pre-wrap}.explanation-summary strong{color:var(--accent)}
+.spell-key.key-held{background:var(--soft);box-shadow:0 1px 0 var(--stroke);transform:none!important}
+.completion label{display:block;margin:16px 0}.completion input{width:72px;text-align:center}
+#shared-results>article{margin:14px 0;padding:18px}#shared-results details p{white-space:pre-wrap;line-height:1.7}
+
+/* 默认居中的 dialog 会随候选列表的高度反复移动，固定上边距，让输入和保存保持原位。 */
+@supports (height:100dvh){
+  #editor[open]{
+    --editor-top:clamp(12px,50dvh - 340px,100px);
+    height:fit-content!important;
+    inset-block-end:auto;
+    margin-block:var(--editor-top) auto;
+    max-height:calc(100dvh - var(--editor-top) - 12px);
+  }
+}
+/* 录入操作和英文输入框固定在同一行，查词联想展开时不推走保存按钮。 */
+#editor .entry-heading,#editor .entry-line{display:flex;align-items:center;gap:8px}
+#editor .entry-heading{justify-content:space-between;min-height:22px}
+#editor .entry-heading label{flex:none}
+#entry-progress:empty{display:none}
+#entry-progress:not(:empty)::after{content:' ›'}
+#entry-progress{padding:6px 8px;border:none;border-radius:9px;background:var(--soft);min-height:38px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--accent)}
+#editor .entry-line{align-items:stretch;margin-top:7px}
+#editor .entry-line #entry-word{margin:0;min-width:0;flex:1 1 0}
+#editor #save-next{flex:none;white-space:nowrap;padding:10px 14px;min-height:46px;touch-action:manipulation}
+#save-next[hidden],#editor-message:empty{display:none!important}
+#editor #editor-message{margin:8px 0 0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+#editor #close-editor{min-width:50px;min-height:44px}
+#editor #close-editor[aria-label="完成连续录入"]{font-size:15px;font-weight:600;color:var(--accent)}
+#word-form:has(#close-editor[aria-label="完成连续录入"]) .dialog-footer .primary{display:none}
+#word-form:has(#close-editor[aria-label="完成连续录入"]) .dialog-footer #cancel-editor{width:100%}
+#editor .word-suggestion strong{min-width:0;overflow-wrap:anywhere}
+@media(max-width:420px){
+  #editor #save-next{padding-inline:10px;font-size:13px}
+  #editor #entry-word::placeholder{font-size:16px}
+}

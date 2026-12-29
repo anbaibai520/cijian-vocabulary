@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="blue">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="本地英语学习工具，练习回忆、拼写、语境和实际使用。">
+  <title>词间 · 英语学习器 1.6.9</title>
+  <script>
+    /* 在样式表解析前恢复主题，避免 WebView 先绘制默认色再跳到已保存配色。 */
+    (() => {
+      try {
+        const saved = localStorage.getItem('wordspace-theme');
+        document.documentElement.dataset.theme = ['blue', 'dark', 'mono', 'glass'].includes(saved) ? saved : 'blue';
+      } catch (_) {
+        document.documentElement.dataset.theme = 'blue';
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="mobile.css">
+  <link rel="stylesheet" href="guide.css">
+  <!-- 主题规则最后加载，确保移动端尺寸规则不会覆盖各配色的材质。 -->
+  <link rel="stylesheet" href="themes.css">
+  <link rel="stylesheet" href="library-list.css">
+  <!-- defer 保证 DOM 创建完成后执行；顺序也是模块间的依赖顺序。 -->
+  <script defer src="core.js"></script>
+  <script defer src="storage.js"></script>
+  <script defer src="supabase-config.js"></script>
+  <script defer src="cloud-sync.js"></script>
+  <script defer src="providers.js"></script>
+  <script defer src="dictionary-data.js"></script>
+  <script defer src="enrichment.js"></script>
+  <script defer src="quick-editor.js"></script>
+  <script defer src="practice-bank.js"></script>
+  <script defer src="content-kit.js"></script>
+  <script defer src="content-bank.js"></script>
+  <script defer src="content-editor.js"></script>
+  <script defer src="review-view.js"></script>
+  <script defer src="guide.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="mobile.js"></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#today"><span class="brand-icon">词</span><span>词间<small>把单词用起来</small></span></a>
+    <nav aria-label="主导航">
+      <button data-view="today" class="active">今日学习 <span>01</span></button>
+      <button data-view="library">总词库 <span>02</span></button>
+      <button data-view="settings">数据与设置 <span>03</span></button>
+    </nav>
+    <div class="sidebar-note"><span class="status-dot"></span>本机保存<small>定期导出备份，保存你的进步。</small></div>
+  </aside>
+  <main>
+    <header class="topbar"><span>PERSONAL VOCABULARY / V1</span><div class="top-actions"><label class="theme-label">外观<select id="theme-select" aria-label="切换界面风格"><option value="blue">冷蓝科技</option><option value="dark">深色琥珀</option><option value="mono">黑白极简</option><option value="glass">透明玻璃</option></select></label><button class="button primary" id="add-word">＋ 添加单词</button></div></header>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <section id="view" aria-label="当前页面"></section>
+  </main>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="word-form">
+      <div class="dialog-head"><div><span class="eyebrow">YOUR WORD, YOUR CONTEXT</span><h2 id="editor-title">添加单词</h2></div><button type="button" class="icon-button" id="close-editor" aria-label="关闭">×</button></div>
+      <input type="hidden" name="id">
+      <div class="quick-word-label">
+        <div class="entry-heading"><label for="entry-word">英文单词或短语</label><button type="button" id="entry-progress" aria-live="polite" aria-haspopup="dialog"></button></div>
+        <div class="entry-line">
+          <input id="entry-word" name="word" required maxlength="120" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" aria-describedby="editor-message" placeholder="如 remember">
+          <button type="submit" class="button primary" id="save-next" aria-keyshortcuts="Enter" title="按回车保存并继续录词">保存并继续</button>
+        </div>
+        <p id="editor-message" role="alert" class="danger"></p>
+      </div>
+      <div id="word-suggestions" class="word-suggestions" role="listbox" aria-label="英文单词联想" hidden></div>
+      <label class="online-toggle"><input id="auto-online" type="checkbox" checked>联网补充 <span class="hint">仅发送当前英文词</span></label>
+      <details id="basic-editor" class="provider-panel" data-editor-section><summary>补充或编辑资料 <span class="hint">释义、例句、音标与词性</span></summary>
+      <div class="auto-match-summary"><p id="auto-status" class="hint" role="status">中文义、音标和词形优先从本地词库匹配。</p><div id="auto-preview" class="auto-preview" aria-live="polite"></div></div>
+      <div class="form-grid">
+        <label>核心中文义<input name="meaning" maxlength="500" placeholder="匹配后自动填写，也可修改"></label>
+        <label>音标<input name="phonetic" maxlength="200" placeholder="/rɪˈteɪn/"></label>
+        <label>词性<input name="pos" maxlength="120" placeholder="verb / 动词"></label>
+        <label class="span-2">英文释义<textarea name="definition" rows="2" maxlength="2000"></textarea></label>
+        <label class="span-2">原文例句<textarea name="example" rows="2" maxlength="2000" placeholder="保留你真正遇到这个词的句子"></textarea></label>
+        <label class="span-2">例句汉译<textarea name="exampleTranslation" rows="2" maxlength="2000" placeholder="用于句子排序的汉译提示"></textarea></label>
+        <label class="span-2">个人例句<textarea name="personal" rows="2" maxlength="2000"></textarea></label>
+      </div></details>
+      <details class="provider-panel" data-editor-section><summary>词族与学习笔记 <span class="hint">搭配 同义词 来源 标签</span></summary><div class="form-grid">
+        <label>词族与词形<textarea name="family" rows="3" maxlength="3000" placeholder="retain (v.) → retention (n.)"></textarea></label>
+        <label>搭配和句型<textarea name="collocations" rows="3" maxlength="3000" placeholder="retain information"></textarea></label>
+        <label class="span-2">近义词辨析笔记<textarea name="synonyms" rows="3" maxlength="4000" placeholder="retain：保留或保持；remember：想起或记得。写出区别，避免只列同义词。"></textarea></label>
+        <label>来源<input name="source" maxlength="300" placeholder="例如 本周阅读 / 教材第12页"></label>
+        <label>标签<input name="tags" maxlength="300" placeholder="阅读, 易混, 工作"></label>
+        <label>个人子词库<input name="collection" maxlength="100" placeholder="默认词库，例如 阅读 / 考试"></label>
+      </div></details>
+      <details class="provider-panel" data-editor-section><summary>专项练习 · 词性 同义词 新语境</summary><p class="hint">选填：同义词题只在「同义词辨认」的个人辨析题中出现。词形和新语境题照常复习。题干用 ______ 留空；有多个可接受答案时用 | 分隔。请按你的学习义项核对。</p><div class="form-grid">
+        <label>词性变形题干<textarea name="morphologyPrompt" maxlength="2000" rows="2" placeholder="填入 decide 的名词：We made a ______."></textarea></label><label>词性变形答案<input name="morphologyAnswer" maxlength="2000" placeholder="decision"></label>
+        <label>近义词辨析题干<textarea name="synonymPrompt" maxlength="2000" rows="2" placeholder="选择 adapt / adopt：We will ______ a new policy."></textarea></label><label>近义词辨析答案<input name="synonymAnswer" maxlength="2000" placeholder="adopt"></label>
+        <label class="span-2">辨析解析<textarea name="synonymExplanation" maxlength="4000" rows="3"></textarea></label><input type="hidden" name="synonymExplanationKey">
+        <label>新语境题干<textarea name="transferPrompt" maxlength="2000" rows="2" placeholder="另选一个包含目标义项的句子，并留出空格"></textarea></label><label>新语境答案<input name="transferAnswer" maxlength="2000"></label>
+      </div></details>
+      <details class="provider-panel" data-editor-section><summary>更多词典义项与候选</summary><p class="hint">可手动选择其他义项。英文词典和 Datamuse 候选都需核对，不覆盖已有笔记。</p><div class="actions"><button type="button" class="button" id="lookup">查询词典候选</button><button type="button" class="button" id="lookup-synonyms">查询近义词候选</button></div><div id="lookup-result" aria-live="polite"></div></details>
+      <details id="content-completion" class="provider-panel" data-editor-section><summary>内容补全 · 带来源例句 / 离线专项 / DeepSeek</summary><p class="hint">先预览、勾选字段再采用；已有内容默认不勾选。多义词选择本次要学的义项。AI内容需核对，采用后还需保存词条。</p><div class="actions"><button type="button" class="button" id="lookup-examples">查询 Tatoeba 例句</button><button type="button" class="button" id="lookup-offline">查看离线专项资料</button><button type="button" class="button" id="configure-ai">配置 DeepSeek</button><button type="button" class="button" id="lookup-ai">生成学习资料</button></div><label class="online-toggle"><input type="checkbox" id="ai-include-context">生成时附带原文例句 <span class="hint">默认只发送英文词和中文义</span></label><div id="content-result" aria-live="polite"></div></details>
+      <div class="dialog-footer"><button type="button" class="button" id="cancel-editor">取消</button><button type="submit" class="button primary">保存词条</button></div>
+    </form>
+  </dialog>
+  <dialog id="import-dialog" aria-labelledby="import-title"><form id="import-form"><div class="dialog-head"><h2 id="import-title">批量录入</h2><button type="button" class="icon-button" id="close-import" aria-label="关闭">×</button></div><p class="hint">每行一个英文单词，导入时自动匹配本地词典。也支持 英文 + Tab + 中文义 和 CSV。重复词会跳过，未匹配到中文义的词保留草稿；批量录入不会逐词发起网络请求。</p><textarea name="text" rows="10" required placeholder="remember&#10;retain&#10;significant"></textarea><div class="dialog-footer"><button type="submit" class="button primary">匹配并导入</button></div></form></dialog>
+  <dialog id="word-actions" class="word-actions-dialog" aria-labelledby="word-actions-title"><div class="dialog-head"><div><span class="eyebrow">WORD ACTIONS</span><h2 id="word-actions-title">管理词条</h2></div><button type="button" class="icon-button" id="close-word-actions" aria-label="关闭">×</button></div><p id="word-actions-name" class="word-actions-name"></p><p class="hint">手动状态会调整这一个词后续的复习安排，不会删除笔记。</p><div class="word-status-actions"><button type="button" class="button" data-manual-status="waiting">放回待安排</button><button type="button" class="button" data-manual-status="learning">标为学习中</button><button type="button" class="button" data-manual-status="due">设为待复习</button><button type="button" class="button" data-manual-status="mastered">标为已掌握</button></div><div class="dialog-footer"><button type="button" class="button quiet danger" id="delete-action-word">删除这个词</button></div></dialog>
+  <script nomodule>document.getElementById('notice').textContent='请使用新版 Edge、Chrome、Firefox 或 Safari。';</script>
+</body>
+</html>
