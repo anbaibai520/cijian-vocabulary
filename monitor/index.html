@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/monitor.css">
+<title>词间 · 后端监控</title>
+<header><div class="wrap top"><img src="/mark.svg" alt="" width="35"><b>词间</b><span class="bar"></span>后端监控
+<nav><button aria-selected="true" data-tab="home">运行概览</button><button data-tab="events">异常记录</button></nav>
+<button class="plain" id="settings">监控设置</button></div></header>
+<main class="wrap">
+<div id="alert" role="status" hidden></div>
+<div class="row heading"><div><h1 id="title">运行概览</h1><span class="dim" id="time">正在读取本机数据…</span></div>
+<div class="controls"><select aria-label="自动检测间隔" id="interval"><option value="60">每 1 分钟</option><option selected value="300">每 5 分钟</option><option value="900">每 15 分钟</option><option value="0">暂停自动检测</option></select>
+<button id="refresh" class="primary"><svg viewBox="0 0 24 24" width="17" stroke="currentColor" stroke-width="2" fill="none"><path d="M21 4v6h-6M3 20v-6h6M4 10a8 8 0 0 1 15-2l2 2M3 14l2 2a8 8 0 0 0 15-2"/></svg><span>立即检测</span></button></div></div>
+<section id="home">
+<div class="metrics" id="metrics"></div>
+<article><div class="row panel"><h2>服务状态</h2><div class="legend"><i class="ok"></i>正常<i class="error"></i>异常<i></i>未接入</div></div>
+<div class="scroll"><table><thead><tr><th>服务名称</th><th>当前状态</th><th>响应时间</th><th>最近 30 次检测</th><th>检测结果</th><th></th></tr></thead><tbody id="list"></tbody></table></div></article>
+<article><div class="row panel"><h2>响应时间趋势</h2><select id="service" aria-label="查看服务趋势"></select></div><div id="chart"></div></article>
+</section>
+<section id="events" hidden><article><div class="row panel"><h2>近 7 天异常检测</h2><a href="/api/export" download>导出全部记录 ↓</a></div><div id="logs"></div><div class="row panel"><button id="prev">上一页</button><span class="dim" id="page"></span><button id="next">下一页</button></div></article></section>
+<footer>仅限本机访问 · 只检测接口可用性，未执行登录、同步写入或付费生成。</footer>
+</main>
+<dialog id="dialog"><div class="row"><h2 id="dtitle"></h2><button class="plain" aria-label="关闭" id="close">×</button></div><div id="body"></div></dialog>
+<script src="/monitor.js"></script></html>
