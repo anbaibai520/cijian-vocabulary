@@ -3,4 +3,5 @@ work/
 .env*
 .dev.vars*
 wrangler.local.jsonc
+本机部署记录.md
 node_modules/

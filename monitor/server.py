@@ -15,8 +15,8 @@ SERVICES=[
  ('web','学习网页版','GitHub Pages',PUBLIC),
  ('auth','账号服务','Supabase Auth','/auth/v1/health'),
  ('sync','学习进度同步','Supabase REST','/rest/v1/learning_states?select=user_id&limit=0'),
- ('shared','共享词库','Supabase REST','/rest/v1/shared_vocabulary?select=entry_id&limit=0'),
- ('personal','个人生成词库','Supabase REST','/rest/v1/generated_vocab_private?select=generation_id&limit=0'),
+ ('shared','共享词库','Supabase REST','/rest/v1/cijian_vocab_health?select=service,ready&service=eq.shared_vocabulary'),
+ ('personal','个人生成词库','Supabase REST','/rest/v1/cijian_vocab_health?select=service,ready&service=eq.generated_vocab_private'),
  ('worker','AI 服务与 D1','Cloudflare Workers','/health')]
 class NoRedirect(http.HTTPRedirectHandler):
     def redirect_request(self,*args):return None
@@ -30,6 +30,13 @@ def config():
     return (find(r"\burl:\s*'(https://[a-z0-9]+\.supabase\.co)'"),
             find(r"\banonKey:\s*'([^']+)'"),
             find(r"CijianWorkerUrl\s*=\s*'(https://[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev)'"))
+
+def check_table(rows,expected):
+    if not isinstance(rows,list) or len(rows)!=1 or not isinstance(rows[0],dict) or rows[0].get('service')!=expected:
+        return False,'未找到目标词库表或监控响应异常'
+    if rows[0].get('ready') is not True:
+        return False,'读写授权或行级访问策略异常'
+    return True,'词库表及权限检查通过'
 
 def probe(item,settings):
     key,_,_,path=item
@@ -57,6 +64,9 @@ def probe(item,settings):
                 obj=json.loads(data)
                 ok=obj.get('ready') is True
                 detail=('平台 AI 已启用' if obj.get('aiEnabled') else '数据库就绪，平台 AI 已关闭') if ok else 'D1 尚未就绪'
+            elif key in ('shared','personal'):
+                expected='shared_vocabulary' if key=='shared' else 'generated_vocab_private'
+                ok,detail=check_table(json.loads(data),expected)
             elif key=='auth':
                 obj=json.loads(data)
                 ok=isinstance(obj,dict) and bool(obj.get('version') or obj.get('name'))
@@ -71,7 +81,7 @@ def probe(item,settings):
         ok=False
         detail={'PGRST205':'接口缓存找不到表','42703':'数据表缺少所需字段','42501':'当前访问身份没有权限'}.get(code,{401:'认证未通过',403:'拒绝访问',404:'地址未找到',429:'请求过于频繁',503:'服务暂不可用'}.get(status,'服务返回异常'))
         if code in ('PGRST205','42703','42501'):detail=code+' · '+detail
-        if key in ('shared','personal','sync') and status in (401,403) and code=='42501':
+        if key=='sync' and status in (401,403) and code=='42501':
             return ('locked',status,round((time.monotonic()-t)*1000),'仅登录后可查，未验证读写')
     except (URLError,TimeoutError,OSError) as exc:
         reason=getattr(exc,'reason',exc)
