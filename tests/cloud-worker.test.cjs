@@ -44,7 +44,7 @@ async function setup(t){
 }
 test('试用权限、开关和输入校验在调用模型前生效',async t=>{
   const {send,ask,enable,calls,env,db}=await setup(t);
-  assert.deepEqual(await (await send('/health')).json(),{ready:true,aiEnabled:false});
+  assert.deepEqual(await (await send('/health')).json(),{bridge:1,ready:true,aiEnabled:false});
   assert.equal((await send('/usage','')).status,401);
   assert.equal((await send('/usage',a,undefined,'https://example.org')).status,403);
   assert.equal((await ask('cj_'+'9'.repeat(64))).status,403);
@@ -148,4 +148,37 @@ test('共享库只用短时凭证，D1 复用经源库授权的义项，不复�
   assert.equal((await send('/library?offset=-1',ticket)).status,400);
   deleted=true;
   assert.deepEqual((await (await send('/library',ticket)).json()).rows,[]);
+});
+
+test('个人副本按凭证隔离，版本变更时拒绝旧数据，管理用量无凭证或密码输出',async t=>{
+  const {send,env,mock,db}=await setup(t);
+  env.LIBRARY_URL='https://example.supabase.co';env.LIBRARY_PUBLISHABLE='public-example';
+  const a=crypto.randomUUID(),b=crypto.randomUUID(),admin=crypto.randomUUID();
+  let rev='r1',race=false;
+  mock.mock.mockImplementation(async (url,opts)=>{
+    const {p,t,full_data}=JSON.parse(opts.body);
+    if(t===admin&&p==='usage')return Response.json({usage:true});
+    if(p!=='snapshot'||![a,b].includes(t))return Response.json({}, {status:403});
+    const owner=t===a?'a':'b';
+    return Response.json({owner,revision:race&&full_data?'r3':rev,state:full_data?{version:1,words:[{word:owner,meaning:'含义'}],logs:[],password:'never-store'}:null});
+  });
+  assert.equal((await send('/snapshot','')).status,401);
+  const dashboard='http://127.0.0.1:18761';
+  assert.equal((await send('/admin/usage',admin)).status,403);
+  assert.equal((await send('/admin/usage',a,undefined,dashboard)).status,403);
+  assert.equal((await send('/snapshot',a,undefined,dashboard)).status,403);
+  assert.equal((await send('/admin/usage',admin,undefined,dashboard+'0')).status,403);
+  assert.equal((await send('/snapshot',admin)).status,403);
+  assert.equal((await (await send('/snapshot/refresh',a,{})).json()).state,undefined);
+  const cached=await (await send('/snapshot?owner=b',a)).json();
+  assert.equal(cached.source,'d1');assert.equal(cached.state.words[0].word,'a');
+  assert.equal((await (await send('/snapshot',b)).json()).state.words[0].word,'b');
+  assert.ok(!JSON.stringify(db.prepare('select * from personal_snapshots').all()).includes('never-store'));
+  rev='r2';race=true;
+  assert.equal((await send('/snapshot',a)).status,409);
+  const usage=await send('/admin/usage',admin,undefined,dashboard);
+  assert.equal(usage.headers.get('Access-Control-Allow-Origin'),dashboard);
+  const stats=await usage.json();
+  assert.equal(stats.replicas,2);assert.equal(stats.totals.attempts,0);
+  assert.ok(!JSON.stringify(stats).includes('mock-key'));assert.ok(!('id' in stats.seats[0]));
 });

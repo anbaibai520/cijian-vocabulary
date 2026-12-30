@@ -81,3 +81,69 @@ test('共享库副本只见临时票据，不转发登录令牌，副本异常�
   assert.equal(issued,1);assert.equal(attempts,2);
   assert.equal(JSON.stringify([...data]).includes(ticket),false);
 });
+
+function personalFixture(mode){
+  const project='https://asobgamffdqworpfhuja.supabase.co',worker='https://cijian-api.cijian-vocabulary.workers.dev';
+  const ticket=crypto.randomUUID(),memory=new Map(),requests=[];
+  const store={getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)};
+  const row={source:'d1',revision:'one',tombstones:{},state:{version:1,words:[core.normalizeWord({word:'retain',meaning:'保留'})],logs:[]}};
+  let release,entered;
+  const ready=new Promise(r=>entered=r);
+  const fetch=async(url,opts)=>{
+    const path=new URL(url).pathname;
+    requests.push({path,opts});
+    if(path==='/auth/v1/token')return Response.json({access_token:'session-demo',user:{id:'demo'},expires_at:Date.now()/1000+3600});
+    if(path==='/auth/v1/logout')return Response.json({});
+    if(path==='/auth/v1/user')return Response.json({id:'demo'});
+    if(path==='/rest/v1/rpc/cijian_bridge_ticket')return Response.json(ticket);
+    if(url.startsWith(worker+'/snapshot')){
+      if(mode==='slow'){entered();await new Promise(r=>release=r)}
+      if(mode==='offline')throw Error();
+      if(mode==='invalid')return Response.json({...row,state:{version:4}});
+      return Response.json(row);
+    }
+    if(path==='/rest/v1/learning_states'){
+      if(opts.method==='POST')return Response.json([{revision:JSON.parse(opts.body).revision}]);
+      return Response.json(mode==='first'?[]:[row]);
+    }
+    throw Error('unexpected');
+  };
+  const sync=cloud(core,store,fetch,{url:project,anonKey:'public-project-key-long-enough'},worker).create({});
+  return {sync,requests,ready,release:()=>release(),ticket,memory,row};
+}
+test('个人下载仅发送一次短时凭证，副本不可用或格式异常时回原库',async()=>{
+  for(const mode of ['ok','offline','invalid']){
+    const {sync,requests,ticket,memory}=personalFixture(mode);
+    await sync.signIn('tester','dummy');
+    assert.equal((await sync.downloadRemote()).words[0].word,'retain');
+    const q=requests.find(r=>r.path==='/snapshot');
+    assert.deepEqual(q.opts.headers,{Authorization:'Bearer '+ticket});
+    assert.equal(q.opts.redirect,'error');
+    assert.equal(q.opts.credentials,'omit');
+    assert.equal(requests.filter(r=>r.path.includes('learning_states')).length,mode==='ok'?0:1);
+    assert.equal(JSON.stringify([...memory]).includes(ticket),false);
+    sync.logout();
+  }
+});
+test('登出后延迟返回的副本不能覆盖本机或改读其他账号',async()=>{
+  const {sync,requests,ready,release}=personalFixture('slow');
+  await sync.signIn('tester','dummy');
+  let saved=false;
+  const task=sync.downloadRemote(()=>saved=true);
+  await ready;sync.logout();release();
+  await assert.rejects(task,/登录状态已变化/);
+  assert.equal(saved,false);
+  assert.ok(!requests.some(r=>r.path.includes('learning_states')));
+});
+test('首次备份在主库确认之后后台刷新，不把词条或会话转发给副本接口',async()=>{
+  const {sync,requests,row}=personalFixture('first');
+  await sync.signIn('tester','dummy');
+  await sync.uploadLocal(row.state);
+  await new Promise(r=>setTimeout(r,1350));
+  const refresh=requests.find(r=>r.path==='/snapshot/refresh');
+  assert.equal(refresh.opts.method,'POST');
+  assert.equal(refresh.opts.body,undefined);
+  assert.ok(!JSON.stringify(refresh).includes('session-demo'));
+  assert.ok(requests.some(r=>r.path.includes('learning_states')&&r.opts.method==='POST'));
+  sync.logout();
+});

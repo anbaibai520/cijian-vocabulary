@@ -74,7 +74,11 @@
     // 会话纪元隔离退出前的慢请求。设备内的写入序号与云端 revision 分开处理。
     let libraryPass=null,libraryWait=null,skipMirrorUntil=0;
     let epoch=0,refreshing=null,changes=0,latest=null;
+    let copyTimer,copyRevision='',retryCopyAt=0;
+    const canCopy=()=>builtIn?.url==='https://asobgamffdqworpfhuja.supabase.co'&&config?.url===builtIn.url&&
+      workerUrl==='https://cijian-api.cijian-vocabulary.workers.dev'&&Date.now()>=retryCopyAt;
     function invalidate(){
+      clearTimeout(copyTimer);copyRevision='';retryCopyAt=0;
       epoch++;libraryPass=libraryWait=null;skipMirrorUntil=0;clearTimeout(timer);refreshing=null;latest=null;clearSharedPages();
     }
     function checkSession(generation){
@@ -132,13 +136,59 @@
       await request(`/rest/v1/${TABLE}?select=user_id&limit=0`,{method:'GET'},config.anonKey);
       meta.lastSeenAt=Date.now();persist();return true;
     }
+    // 只有官方服务能接收单用途凭证。Worker 先向主库核对账号和版本，再读取副本。
+    // 写入始终走主库的条件更新。刷新失败仅暂时停用副本，不能影响同步结果。
+    async function personalCopy(refresh=false){
+      const generation=epoch;
+      if(!canCopy()||!sessionValid())return null;
+      try{
+        const ticket=await request('/rest/v1/rpc/cijian_bridge_ticket',{method:'POST',body:JSON.stringify({p:'snapshot'}),
+          redirect:'error',signal:globalThis.AbortSignal?.timeout?.(4500)});
+        checkSession(generation);
+        if(typeof ticket!=='string'||!/^[a-f0-9-]{36}$/.test(ticket))throw Error();
+        const response=await fetcher(workerUrl+(refresh?'/snapshot/refresh':'/snapshot'),{
+          method:refresh?'POST':'GET',headers:{Authorization:'Bearer '+ticket},credentials:'omit',
+          redirect:'error',cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(8500)});
+        if(!response.ok)throw Error();
+        const row=await response.json();
+        checkSession(generation);
+        if(!['d1','supabase'].includes(row?.source)||typeof row.revision!=='string'||!row.revision)throw Error();
+        if(!refresh){
+          if(!row.tombstones||typeof row.tombstones!=='object'||Array.isArray(row.tombstones)||
+             !Object.values(row.tombstones).every(Number.isFinite))throw Error();
+          const state=C.validateBackup(row.state);
+          if(state.logs.length!==row.state.logs.length)throw Error();
+          copyRevision=row.revision;
+          return {revision:row.revision,tombstones:row.tombstones,state};
+        }
+        copyRevision=row.revision;
+      }catch{
+        if(generation===epoch)retryCopyAt=Date.now()+60000;
+      }
+      return null;
+    }
+    function scheduleCopy(revision){
+      clearTimeout(copyTimer);
+      if(!canCopy()||copyRevision===revision)return;
+      const generation=epoch;
+      copyTimer=setTimeout(()=>{
+        if(generation===epoch&&revision===meta.lastRevision&&!meta.dirty)void personalCopy(true);
+      },1200);
+    }
     async function readRemote(versionOnly=false){
+      if(!versionOnly&&canCopy()){
+        const generation=epoch;
+        const copy=await personalCopy();
+        checkSession(generation);
+        if(copy)return copy;
+      }
       const uid=encodeURIComponent(session.user.id);
       const fields=versionOnly?'revision':'revision,state,tombstones,updated_at';
       const rows=await request('/rest/v1/'+TABLE+'?select='+fields+'&user_id=eq.'+uid,{method:'GET'});
       // 格式错误不能当作「新账号」，否则可能把空词库写回服务器。
       if(!Array.isArray(rows)||rows.length>1)throw new Error('云端同步响应异常，已停止写入。');
-      if(!rows.length)return null;
+      // 新账号还没有可复制的版本。完成首份主库写入后即可在后台创建副本。
+      if(!rows.length){retryCopyAt=0;return null;}
       const row=rows[0];
       if(!row||typeof row.revision!=='string'||!row.revision)throw new Error('云端版本信息不完整，已停止写入。');
       if(versionOnly)return {revision:row.revision};
@@ -165,7 +215,7 @@
     function accepted(value,revision,tombstones,message,phase='已同步'){
       clearTimeout(timer);latest=null;setBaseline(value);
       meta.tombstones=tombstones;meta.lastRevision=revision;meta.dirty=false;meta.lastError='';
-      persist();state.lastSyncAt=Date.now();emit(phase,message);return true;
+      persist();scheduleCopy(revision);state.lastSyncAt=Date.now();emit(phase,message);return true;
     }
     const conflictMessage='另一台设备正在更新，请稍后再同步。本机数据已保留。';
     async function sync(localState,{manual=false}={}){

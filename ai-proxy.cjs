@@ -2,7 +2,7 @@
  * 不接受任意上游地址，以免把密钥发送到错误主机；外部 HTTPS 部署需另外完成鉴权与限流。
  */
 const Kit=require('./content-kit.js');
-async function generate(input,{key,model='deepseek-flash',fetcher=fetch,onUsage}={}){
+async function generate(input,{key='',model='deepseek-flash',fetcher=fetch,onUsage=null}={}){
   if(!key)throw new Error('尚未配置 DeepSeek API Key。');
   const request=Kit.request(input.word,input.meaning,input.context);
   const verify=input.verify===true;

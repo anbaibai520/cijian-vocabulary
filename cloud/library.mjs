@@ -8,7 +8,7 @@ export async function library(req,env,reply){
   if(!/^[a-zA-Z '-]{0,120}$/.test(prefix)||!Number.isInteger(start_at)||start_at<0||start_at>1000000)return reply({error:'参数无效'},400);
   const read=async with_content=>{
     const response=await fetch(env.LIBRARY_URL+'/rest/v1/rpc/cijian_library_read',{
-      method:'POST',redirect:'error',headers:{apikey:env.LIBRARY_PUBLISHABLE,'Content-Type':'application/json'},
+      method:'POST',redirect:'manual',headers:{apikey:env.LIBRARY_PUBLISHABLE,'Content-Type':'application/json'},
       body:JSON.stringify({ticket,prefix,start_at,with_content}),signal:AbortSignal.timeout(8000)
     });
     if(!response.ok)return null;

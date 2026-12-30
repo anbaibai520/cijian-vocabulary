@@ -4,7 +4,7 @@
 <link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/monitor.css">
 <link rel="stylesheet" href="/vocabulary.css"><title>词间 · 后端监控</title>
 <header><div class="wrap top"><img src="/mark.svg" alt="" width="35"><b>词间</b><span class="bar"></span>后端监控
-<nav><button aria-selected="true" data-tab="home">运行概览</button><button data-tab="words">总词库</button><button data-tab="people">用户分析</button><button data-tab="reports">报错与纠错</button><button data-tab="events">异常记录</button></nav>
+<nav><button aria-selected="true" data-tab="home">运行概览</button><button data-tab="words">总词库</button><button data-tab="people">用户分析</button><button data-tab="ai">AI 管理</button><button data-tab="reports">报错与纠错</button><button data-tab="events">异常记录</button></nav>
 <button class="plain" id="settings">监控设置</button></div></header>
 <main class="wrap">
 <div id="alert" role="status" hidden></div>
@@ -26,6 +26,18 @@
 <article><div class="row panel"><div><h2 id="source-name"></h2><small id="word-count"></small></div><input id="search" placeholder="搜索英文或汉译" aria-label="搜索词库" autocomplete="off" spellcheck="false"></div>
 <p role="status" id="index-progress" hidden></p><div id="word-list"></div><div class="row panel"><button id="wp">上一页</button><small id="wpage"></small><button id="wn">下一页</button></div></article>
 </div><p role="status" id="word-status"></p></section>
+<section id="ai" hidden>
+<div class="row controls-v"><h1>AI 管理</h1><div class="controls"><button id="refresh-ai">刷新用量</button><button id="leave-ai">退出并清除</button></div></div>
+<p id="ai-status" role="status" class="dim"></p>
+<div id="ai-metrics" class="metrics"></div>
+<article><div class="row panel"><h2>试用席位</h2><small>每日北京时间 0 点重置</small></div>
+<div class="ai-scroll"><table><thead><tr><th>席位名称</th><th>状态</th><th>今日调用</th><th>每日上限</th><th>剩余次数</th></tr></thead><tbody id="ai-seats"></tbody></table></div>
+<p id="ai-detail" class="dim"></p></article>
+<article class="ai-guide"><h2>管理入口</h2>
+<div class="row"><p><b>DeepSeek 密钥</b><br>在 cijian-api 的设置中管理 DEEPSEEK_KEY，类型选 Secret。</p><a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noreferrer">打开 Workers ↗</a></div>
+<div class="row"><p><b>总开关与配额</b><br>在 cijian-pilot 的控制台中，用 policy 设置开关和总额度，用 seats 调整个人额度。</p><a href="https://dash.cloudflare.com/?to=/:account/workers/d1" target="_blank" rel="noreferrer">打开 D1 ↗</a></div>
+<p class="dim">学习者在「数据与设置 → 平台 AI 与额度」填写试用码。生成和核验分开计次，失败占次数，命中缓存不扣次数。个人密钥的用量请在 DeepSeek 查看。</p>
+</article></section>
 <section id="people" hidden>
 <div class="row controls-v"><h1>用户分析</h1><div class="controls"><button id="load-people">刷新统计</button><button id="leave-people">退出并清除</button></div></div>
 <div class="metrics" id="numbers"></div>

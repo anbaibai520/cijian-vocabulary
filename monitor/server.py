@@ -178,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Cache-Control','no-store')
         self.send_header('Referrer-Policy','no-referrer')
-        self.send_header('Content-Security-Policy',f"default-src 'self'; connect-src 'self' {config()[0]}; form-action 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'")
+        self.send_header('Content-Security-Policy',f"default-src 'self'; connect-src 'self' {config()[0]} https://cijian-api.cijian-vocabulary.workers.dev; form-action 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'")
         if kind=='text/csv':self.send_header('Content-Disposition','attachment; filename=cijian-status.csv')
         self.send_header('Content-Length',str(len(data)))
         self.end_headers()

@@ -33,3 +33,5 @@ CREATE VIEW IF NOT EXISTS daily_usage AS
 CREATE TABLE IF NOT EXISTS shared_entries (
   entry_id TEXT PRIMARY KEY, word TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS personal_snapshots(owner TEXT PRIMARY KEY,revision TEXT NOT NULL,payload TEXT NOT NULL,stored_at INTEGER NOT NULL);

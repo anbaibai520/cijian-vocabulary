@@ -11,6 +11,7 @@
   const refreshId={words:'reload-words',people:'load-people',reports:'refresh-reports'};
   // 详情以不可变的共享义项编号为键。避免同一个词展开/收起时反复读取。
   const detailCache=new Map(),inflight=new Map();
+  let aiUpdated=0;
   let security=false,securityMessage='';
   function chooseSecurity(show){
     security=show;
@@ -27,6 +28,8 @@
   el('security-view').onclick=()=>chooseSecurity(true);
   const eventTime=t=>t?stamp(t):'无记录';
   function reset(){
+    aiUpdated=0;el('refresh-ai').disabled=false;
+    for(const id of ['ai-status','ai-metrics','ai-seats','ai-detail'])el(id).replaceChildren();
     detailCache.clear();inflight.clear();
     request?.abort();request=null;
     for(const view of Object.keys(ttl)){
@@ -56,7 +59,7 @@
     const old=session;session=null;clearTimeout(expiry);reset();el('login').reset();
     el('signin').hidden=false;el('connected').hidden=true;
     if(old)fetch(project.url+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:project.anon,Authorization:'Bearer '+old.token},credentials:'omit',cache:'no-store',redirect:'error',keepalive:true}).catch(()=>{});
-    if(['people','reports'].includes(mode))document.querySelector('[data-tab=words]').click();
+    if(['people','reports','ai'].includes(mode))document.querySelector('[data-tab=words]').click();
     text('word-status',message);
   }
   el('login').onsubmit=async e=>{
@@ -263,14 +266,58 @@
       if(!signal.aborted){state.pending=false;refresh.disabled=false}
     }
   }
+  // 统计只保留在当前页面。只把单用途的短时凭证发给固定的 Worker。
+  async function loadAI(force=false){
+    const button=el('refresh-ai');
+    if(!session||button.disabled||(!force&&Date.now()-aiUpdated<60000))return;
+    const signal=request.signal;
+    button.disabled=true;text('ai-status','正在读取今日用量…');
+    try{
+      const ticket=await call('/rest/v1/rpc/cijian_bridge_ticket',signal,{p:'usage'});
+      if(signal.aborted)return;
+      if(typeof ticket!=='string'||!/^[0-9a-f-]{36}$/.test(ticket))throw Error();
+      const response=await fetch('https://cijian-api.cijian-vocabulary.workers.dev/admin/usage',{
+        headers:{Authorization:'Bearer '+ticket},cache:'no-store',credentials:'omit',redirect:'error',
+        signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
+      if([401,403].includes(response.status))return signal.aborted?undefined:leave('统计授权已失效，请重新登录管理员账号。');
+      if(!response.ok)throw Error();
+      const {day,policy:p,totals:t,keyConfigured,seats,replicas}=await response.json();
+      if(signal.aborted)return;
+      const fmt=n=>Number(n).toLocaleString('zh-CN');
+      const metric=(label,value,note)=>{
+        const d=document.createElement('div');d.append(safe('span',label),safe('strong',value),safe('small',note));return d;
+      };
+      const labels={generate:'生成',verify:'核验',explain:'辨析',audit:'纠错',synonyms:'近义词'};
+      const features=p.features.split(',').map(k=>labels[k]||k).join('、');
+      const rows=seats.map(s=>{
+        const tr=document.createElement('tr');
+        for(const value of [s.label,s.enabled?'启用':'停用',s.used,s.daily_calls,Math.max(0,s.daily_calls-s.used)])tr.append(safe('td',value));
+        return tr;
+      });
+      el('ai-metrics').replaceChildren(
+        metric('平台 AI',!p.enabled?'已关闭':keyConfigured?'已开启':'未配置密钥',keyConfigured?'已配置密钥':'未配置密钥'),
+        metric('今日调用',fmt(t.attempts),'每日上限 '+fmt(p.daily_calls)+' 次'),
+        metric('今日 Token（含预留）',fmt(t.tokens),'每日上限 '+fmt(p.daily_tokens)),
+        metric('成功 / 失败',t.completed+' / '+t.failed,'处理中 '+t.pending+' 次'));
+      el('ai-seats').replaceChildren(...rows);
+      text('ai-detail',(rows.length?'':'暂无试用席位。')+'已选功能 · '+(features||'无'));
+      aiUpdated=Date.now();
+      text('ai-status',day+' · 更新于 '+stamp(aiUpdated)+' · D1 个人副本 '+replicas+' 份');
+    }catch{
+      if(!signal.aborted)text('ai-status',aiUpdated?'刷新失败，仍显示 '+stamp(aiUpdated)+' 的统计。':'无法读取用量，请检查网络和管理员权限后重试。');
+    }finally{if(!signal.aborted)button.disabled=false}
+  }
+  el('refresh-ai').onclick=()=>loadAI(true);
+  el('leave-ai').onclick=()=>leave();
   window.wordView=view=>{
     mode=view;
-    if(!['words','people','reports'].includes(view))return;
+    if(!['words','people','reports','ai'].includes(view))return;
     returnTo=mode;
     if(mode!=='words'&&!session){
       document.querySelector('[data-tab=words]').click();returnTo=view;text('word-status','请先登录已授权的管理员账号。');return;
     }
     el('signin').hidden=!!session;el('connected').hidden=!session;
+    if(view==='ai')return loadAI();
     if(session){text('source-name','全部单词');load(view)}
   };
   el('signout').onclick=el('leave-people').onclick=()=>leave();

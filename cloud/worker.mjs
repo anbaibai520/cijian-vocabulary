@@ -1,4 +1,5 @@
 // D1 试用服务。部署者通过 D1 控制台发放权限，客户端没有管理接口。
+import {bridge,cleanSnapshots} from './bridge.mjs';
 import {library} from './library.mjs';
 import proxy from '../ai-proxy.cjs';
 import kit from '../content-kit.js';
@@ -28,15 +29,21 @@ async function handle(req,env){
   const origin=req.headers.get('Origin');
   const headers={'Cache-Control':'no-store','Vary':'Origin'};
   const reply=(data,status=200)=>Response.json(data,{status,headers});
-  if(origin&&origin!==env.ALLOWED_ORIGIN)return reply({error:'来源未授权'},403);
+  const path=new URL(req.url).pathname;
+  // 浏览器只允许本机监控读取管理统计，仍须校验管理员临时凭证。
+  const allowedOrigin=path==='/admin/usage'?'http://127.0.0.1:18761':env.ALLOWED_ORIGIN;
+  if(origin&&origin!==allowedOrigin)return reply({error:'来源未授权'},403);
   if(origin)headers['Access-Control-Allow-Origin']=origin;
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,
     'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'}});
-  const path=new URL(req.url).pathname;
+  if((path==='/snapshot'&&req.method==='GET')||(path==='/snapshot/refresh'&&req.method==='POST')||(path==='/admin/usage'&&req.method==='GET')){
+    const config={DB:env.DB,LIBRARY_URL:env.LIBRARY_URL,LIBRARY_PUBLISHABLE:env.LIBRARY_PUBLISHABLE,DEEPSEEK_KEY:env.DEEPSEEK_KEY};
+    return bridge(req,config,reply,path==='/admin/usage'?'usage':'snapshot',dayOf(Date.now()));
+  }
   if(path==='/library'&&req.method==='GET')return library(req,{DB:env.DB,LIBRARY_URL:env.LIBRARY_URL,LIBRARY_PUBLISHABLE:env.LIBRARY_PUBLISHABLE},reply);
   if(path==='/health'&&req.method==='GET'){
     const p=await env.DB.prepare('SELECT enabled FROM policy WHERE id=1').first();
-    return reply({ready:!!p,aiEnabled:!!(p?.enabled&&env.DEEPSEEK_KEY)});
+    return reply({bridge:1,ready:!!p,aiEnabled:!!(p?.enabled&&env.DEEPSEEK_KEY)});
   }
   if(!(path==='/usage'&&req.method==='GET'||path==='/generate'&&req.method==='POST'))return reply({error:'无此接口'},404);
   const code=/^Bearer (cj_[a-f0-9]{64})$/.exec(req.headers.get('Authorization')||'')?.[1];
@@ -107,6 +114,7 @@ export default {
   },
   async scheduled(event,env){
     const now=Date.now();
+    await cleanSnapshots(env.DB,now);
     await env.DB.batch([env.DB.prepare('DELETE FROM results WHERE expires<=?').bind(now),
       env.DB.prepare('DELETE FROM calls WHERE started<?').bind(now-31*86400000)]);
   }

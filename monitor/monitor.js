@@ -104,6 +104,7 @@ $('service').onchange=chart;
 $('prev').onclick=()=>{page--;logs()};$('next').onclick=()=>{page++;logs()};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav button').forEach(n=>n.setAttribute('aria-selected',String(n===b)));
+  $('ai').hidden=b.dataset.tab!=='ai';
   $('words').hidden=b.dataset.tab!=='words';$('people').hidden=b.dataset.tab!=='people';$('reports').hidden=b.dataset.tab!=='reports';document.querySelector('.heading').hidden=!['home','events'].includes(b.dataset.tab);
   window.wordView?.(b.dataset.tab);
   $('title').textContent=b.textContent;$('events').hidden=b.dataset.tab!=='events';$('home').hidden=b.dataset.tab!=='home';
