@@ -7,13 +7,17 @@
   // 按页面隔离数据和在途请求。切换页签只改变可见性，离开会话才销毁状态。
   const ttl={words:300000,people:60000,reports:60000};
   const fresh=()=>({rows:[],page:0,updated:0,pending:false,drafts:new Map(),sending:new Set()});
-  const cache={},statusId={words:'word-status',people:'people-status',reports:'report-status'};
+  const cache={},statusId={words:'index-progress',people:'people-status',reports:'report-status'};
   const refreshId={words:'reload-words',people:'load-people',reports:'refresh-reports'};
+  // 详情以不可变的共享义项编号为键。避免同一个词展开/收起时反复读取。
+  const detailCache=new Map(),inflight=new Map();
   function reset(){
+    detailCache.clear();inflight.clear();
     request?.abort();request=null;
     for(const view of Object.keys(ttl)){
       cache[view]=fresh();el(refreshId[view]).disabled=false;
     }
+    text('index-progress','');el('index-progress').hidden=true;
     el('ticket-filter').disabled=false;el('ticket-filter').value='pending';text('dtitle','');
     for(const id of ['ticket-list','ticket-count','report-status','account-list','word-list','numbers','people-status','word-status','word-count','wpage','upage'])el(id).replaceChildren();
     el('search').value=el('filter-people').value='';
@@ -57,7 +61,56 @@
     }catch(err){if(!ctl.signal.aborted)text('word-status',err.message)}
     finally{submit.disabled=false}
   };
-  const capitalize=(v)=>typeof v==='string'?v:'';
+  const sharedPath='/rest/v1/shared_vocabulary?';
+  async function detailsFor(row){
+    const key=row.ids.join(','),signal=request.signal;
+    const cached=detailCache.get(key);
+    if(cached&&Date.now()-cached.time<ttl.words)return cached.data;
+    if(inflight.has(key))return inflight.get(key);
+    const job=(async()=>{
+      const entries=new Map();
+      // 限制一次 URL 的长度，同一单词可有多条义项。
+      for(let i=0;i<row.ids.length;i+=20){
+        const ids=row.ids.slice(i,i+20);
+        const data=await call(sharedPath+'select=entry_id,content,created_at&entry_id=in.('+ids.join(',')+')',signal);
+        if(signal.aborted)return;
+        for(const item of data)entries.set(item.entry_id,item);
+      }
+      const data=row.ids.map(id=>entries.get(id));
+      if(data.some(entry=>!entry))throw Error('词条有变化，请重新获取列表。');
+      detailCache.delete(key);detailCache.set(key,{time:Date.now(),data});
+      if(detailCache.size>120)detailCache.delete(detailCache.keys().next().value);
+      return data;
+    })();
+    inflight.set(key,job);
+    try{return await job}finally{if(inflight.get(key)===job)inflight.delete(key)}
+  }
+  function makeWord(row){
+    const d=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('div');
+    d.dataset.ids=row.ids.join(',');
+    summary.append(safe('b',row.word),safe('small',row.pos||'—'),safe('span',row.meaning||row.definition||'展开查看详情'));
+    d.append(summary,body);
+    async function expand(){
+      if(!d.open||!d.isConnected||body.dataset.loading)return;
+      body.dataset.loading='1';body.replaceChildren(safe('p','正在读取学习资料…','dim'));
+      try{
+        const entries=await detailsFor(row);
+        if(!entries||!d.isConnected)return;
+        body.replaceChildren();
+        for(const [i,entry] of entries.entries()){
+          const sense=entry.content||{};
+          if(i>0)body.append(safe('p',[sense.pos,sense.meaning].filter(Boolean).join(' ')));
+          for(const field of ['phonetic','definition','example','exampleTranslation','synonyms','collocations'])if(sense[field])body.append(safe('p',sense[field]));
+        }
+        if(entries[0]?.created_at)body.append(safe('p',stamp(entries[0].created_at)+' · AI 生成候选','dim'));
+        if(!body.children.length)body.append(safe('p','暂无补充资料','dim'));
+      }catch(err){
+        const p=safe('p',err.message),retry=safe('button','重新加载');
+        retry.onclick=expand;p.append(retry);body.replaceChildren(p);
+      }finally{delete body.dataset.loading}
+    }
+    d.ontoggle=expand;return d;
+  }
   function draw(view){
     const state=cache[view],rows=state.rows;
     const admin=view==='people',q=el(admin?'filter-people':'search').value.trim().toLowerCase();
@@ -65,7 +118,12 @@
     const pages=Math.max(1,Math.ceil(hits.length/limit));const page=state.page=Math.min(pages-1,Math.max(0,state.page));
     text(admin?'upage':'wpage',hits.length+' 条 · 第 '+(page+1)+' / '+pages+' 页');
     el(admin?'up':'wp').disabled=page===0;el(admin?'down':'wn').disabled=page+1>=pages;
-    const list=el(admin?'account-list':'word-list');list.replaceChildren();
+    const list=el(admin?'account-list':'word-list');
+    // 后续批次只替换有变化的可见行，已展开的内容不闪烁。
+    const visible=new Map([...list.querySelectorAll('details')].map(n=>[n.dataset.ids,n]));
+    const opened=new Set([...list.querySelectorAll('details[open] b')].map(n=>n.textContent));
+    let cursor=0;
+    if(admin||!visible.size)list.replaceChildren();
     for(const row of hits.slice(page*limit,(page+1)*limit)){
       if(admin){
         const tr=document.createElement('tr'),activity=safe('td','');
@@ -80,17 +138,15 @@
           el('dialog').showModal();
         };tr.onkeydown=e=>{if(e.key==='Enter')tr.click()};list.append(tr);continue;
       }
-      const d=document.createElement('details'),summary=document.createElement('summary'),first=row.senses[0]||{};
-      summary.append(safe('b',row.word),safe('small',first.pos||'—'),safe('span',first.meaning||first.definition||'待补充'));d.append(summary);
-      for(const [i,s] of row.senses.entries()){
-        if(i>0)d.append(safe('p',[s.pos,s.meaning].filter(Boolean).join(' ')));
-        for(const field of ['phonetic','definition','example','exampleTranslation','synonyms','collocations'])if(s[field])d.append(safe('p',s[field]));
-      }
-      if(row.created_at)d.append(safe('p',stamp(row.created_at)+' · AI 生成候选','dim'));
-      if(d.children.length===1)d.append(safe('p','暂无补充资料','dim'));
-      list.append(d);
+      const d=visible.get(row.ids.join(','))||makeWord(row);
+      if(list.children[cursor]!==d)list.insertBefore(d,list.children[cursor]||null);
+      if(opened.has(row.word))d.open=true;
+      cursor++;
     }
-    if(!admin&&!hits.length)list.append(safe('p',q?'没有匹配的单词':'共享总词库暂无词条。'));
+    if(!admin){
+      while(list.children.length>cursor)list.lastElementChild.remove();
+      if(!hits.length)list.append(safe('p',!state.complete?'正在查找，词库尚未加载完整…':q?'没有匹配的单词':'共享总词库暂无词条。'));
+    }
   }
   function paint(view,rows,complete){
     const state=cache[view],status=statusId[view],date=new Date().toLocaleTimeString('zh-CN');
@@ -100,19 +156,18 @@
       text(status,'更新于 '+date+' · 回复不会覆盖学习者的个人词条。');
       return;
     }
-    for(const r of rows)r.searchKey=(view==='people'?r.username:r.word+' '+r.senses.map(s=>capitalize(s.meaning)).join(' ')).toLowerCase();
+    state.complete=complete;
     if(view==='people'){
+      for(const r of rows)r.searchKey=r.username.toLowerCase();
       const metrics=[['词间账号',rows.length],['今日练习用户',rows.filter(r=>r.today>0).length],['近 7 天活跃用户',rows.filter(r=>r.days7>0).length],['近 30 天活跃用户',rows.filter(r=>r.days30>0).length]];
       el('numbers').replaceChildren();
       for(const [k,v] of metrics){const d=safe('div',k);d.append(safe('strong',v));el('numbers').append(d)}
       text(status,'更新于 '+date+' · 仅管理员可见');
     }else{
       text('word-count',complete?'共 '+rows.length+' 条 · 更新于 '+date:'已加载 '+rows.length+' 个词');
-      text(status,'');
+      text(status,'');el('index-progress').hidden=complete;
     }
-    const openWords=new Set([...el('word-list').querySelectorAll('details[open] b')].map(n=>n.textContent));
     draw(view);
-    if(view==='words')for(const item of el('word-list').querySelectorAll('details'))item.open=openWords.has(item.querySelector('b').textContent);
   }
   async function load(view,force=false){
     const state=cache[view];
@@ -121,31 +176,46 @@
     if(view==='reports'&&!force&&el('ticket-list').querySelector('details[open]'))return;
     const status=statusId[view],signal=request.signal,refresh=el(refreshId[view]);
     state.pending=true;refresh.disabled=true;
+    if(view==='words'){text('word-status','');el('index-progress').hidden=false}
     text(status,state.updated?'正在后台刷新…':'正在读取…');
     const words=view==='words',people=view==='people';
-    const endpoint=words?'shared_vocabulary?select=word,content,created_at&order=word.asc,entry_id.asc':people?'rpc/cijian_account_stats?order=username.asc':'rpc/cijian_report_list?order=created_at.desc,id.asc';
-    const size=people?500:words?250:100;
+    const endpoint=words?'shared_vocabulary?select=word,entry_id,pos:content->>pos,meaning:content->>meaning,definition:content->>definition&order=word.asc,entry_id.asc':people?'rpc/cijian_account_stats?order=username.asc':'rpc/cijian_report_list?order=created_at.desc,id.asc';
+    let size=people?500:words?60:100;
     try{
-      const values=[],groups=new Map();
-      for(let offset=0;;offset+=size){
+      const values=[],groups=new Map(),seen=new Set();
+      let offset=0;
+      for(;;){
         const chunk=await call('/rest/v1/'+endpoint+'&offset='+offset+'&limit='+size,signal);
         if(signal.aborted)return;
         if(!Array.isArray(chunk))throw Error('云端返回格式异常。');
         if(words){
           for(const r of chunk){
+            if(!/^[a-f0-9]{64}$/.test(r.entry_id))throw Error('词条编号无效。');
+            if(seen.has(r.entry_id))continue;
+            seen.add(r.entry_id);
             const key=r.word.trim().toLowerCase();
-            if(!groups.has(key))groups.set(key,{word:r.word,senses:[],created_at:r.created_at});
-            if(r.content)groups.get(key).senses.push(r.content);
+            if(!groups.has(key)){
+              const row={word:r.word,pos:r.pos,meaning:r.meaning,definition:r.definition,ids:[],searchKey:key};
+              groups.set(key,row);values.push(row);
+            }
+            const row=groups.get(key);
+            row.ids.push(r.entry_id);
+            if(r.meaning)row.searchKey+=' '+String(r.meaning).toLowerCase();
           }
         }else values.push(...chunk);
         if(chunk.length<size)break;
-        // 首批词条到达即可阅读。已有完整结果时，全部加载成功才整体替换。
-        if(words&&!state.updated&&!offset&&!state.rows.length)paint(view,[...groups.values()],false);
-        text(status,'已读取 '+(offset+size)+' 条，正在加载剩余内容…');
+        offset+=chunk.length;
+        // 首批只读两页摘要。之后加大批次，边下载边支持搜索和翻页。
+        if(words){
+          if(!state.updated&&values.length>=state.rows.length)paint(view,values,false);
+          size=800;
+        }
+        text(status,'已读取 '+offset+' 条，正在加载剩余内容…');
       }
-      paint(view,words?[...groups.values()]:values,true);
+      paint(view,values,true);
       state.updated=Date.now();
     }catch(e){
+      if(!signal.aborted&&!state.updated&&words&&!el('word-list').querySelector('details'))el('word-list').replaceChildren(safe('p','词库未完整加载，请重新获取。'));
       if(!signal.aborted)text(status,e.message+(state.updated?' 已保留上次结果。':state.rows.length?' 当前仅显示部分结果。':''));
     }finally{
       if(!signal.aborted){state.pending=false;refresh.disabled=false}

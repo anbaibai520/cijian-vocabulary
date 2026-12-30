@@ -43,3 +43,6 @@
 #ticket-list form{padding:0 22px}
 #ticket-list textarea{display:block;font:inherit;width:100%;padding:12px;min-height:92px;border-radius:10px;border:1px solid var(--line);margin-bottom:12px}
 @media(max-width:900px){.top{flex-wrap:wrap;height:auto;padding:12px 0 0}nav{order:3;width:100%;margin:0;gap:18px;overflow:auto;white-space:nowrap}#ticket-list summary{grid-template-columns:1fr 1fr}}
+
+#index-progress{padding:0 22px 12px;color:var(--soft)}
+#word-list details button{display:inline-flex;margin-left:8px}

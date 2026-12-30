@@ -66,8 +66,12 @@
     const persist=()=>write(META_KEY,meta);
     const setBaseline=value=>{lastLocalWords=new Map(value.words.map(word=>[C.key(word.word),word]));};
     const configured=()=>Boolean(config?.url&&config?.anonKey);
+    // 共享词库页只存在内存中，账号、项目或共享内容发生变化就让旧请求失效。
+    const sharedPages=new Map(),pageRequests=new Map();
+    let pageVersion=0;
+    function clearSharedPages(){pageVersion++;sharedPages.clear();pageRequests.clear()}
     const sessionValid=()=>Boolean(session?.access_token&&session?.user?.id);
-    const clearExpiredSession=()=>{session=null;write(SESSION_KEY,null);emit('等待登录','登录已过期，请重新登录。你的本机词库没有被删除。');};
+    const clearExpiredSession=()=>{clearSharedPages();session=null;write(SESSION_KEY,null);emit('等待登录','登录已过期，请重新登录。你的本机词库没有被删除。');};
     async function request(path,options={},token=session?.access_token){
       if(!configured())throw new Error('请先保存 Supabase 项目地址和匿名密钥。');
       if(typeof fetcher!=='function')throw new Error('当前环境不支持联网同步。');
@@ -194,7 +198,7 @@
     }
     function saveConfig(input){
       const anonKey=String(input?.anonKey||'').trim();if(anonKey.length<20)throw new Error('匿名密钥格式不正确。请使用项目的 anon / publishable key。');
-      config={url:cleanUrl(input?.url),anonKey};session=null;meta={...emptyMeta(),deviceId:meta.deviceId,tombstones:meta.tombstones||{}};write(CONFIG_KEY,config);write(SESSION_KEY,null);persist();emit('等待登录','项目资料已保存，请注册或登录。');
+      clearSharedPages();config={url:cleanUrl(input?.url),anonKey};session=null;meta={...emptyMeta(),deviceId:meta.deviceId,tombstones:meta.tombstones||{}};write(CONFIG_KEY,config);write(SESSION_KEY,null);persist();emit('等待登录','项目资料已保存，请注册或登录。');
     }
     async function signUp(account,password){
       if(!String(password||''))throw new Error('请输入密码。');
@@ -202,7 +206,7 @@
       emit('注册中','正在创建同步账号…');
       const data=await request('/auth/v1/signup',{method:'POST',body:JSON.stringify({email,password})},config.anonKey);
       meta.account=String(account).trim().toLowerCase();persist();
-      if(data.access_token){session=data;write(SESSION_KEY,session);emit('已登录','账户已创建，可开始同步。');return true;}
+      if(data.access_token){clearSharedPages();session=data;write(SESSION_KEY,session);emit('已登录','账户已创建，可开始同步。');return true;}
       emit('等待管理员设置','请在 Supabase 项目中关闭“Confirm email”后重试注册。');return false;
     }
     async function signIn(account,password){
@@ -210,7 +214,7 @@
       const email=accountEmail(account);
       emit('登录中','正在验证同步账号…');
       const data=await request('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})},config.anonKey);
-      session=data;meta.account=String(account).trim().toLowerCase();write(SESSION_KEY,session);persist();emit('已登录','账号已连接。');return true;
+      clearSharedPages();session=data;meta.account=String(account).trim().toLowerCase();write(SESSION_KEY,session);persist();emit('已登录','账号已连接。');return true;
     }
     async function changePassword(password){
       if(!sessionValid())throw new Error('请先登录同步账号。');
@@ -219,7 +223,7 @@
       emit('已同步','密码已更新。');return true;
     }
     function logout({clearProject=false}={}){
-      const token=session?.access_token;session=null;write(SESSION_KEY,null);
+      const token=session?.access_token;clearSharedPages();session=null;write(SESSION_KEY,null);
       // 本机立即退出；有网络时同时请求服务端撤销当前会话，失败也不恢复本机登录。
       if(token&&configured()&&typeof fetcher==='function')fetcher(config.url+'/auth/v1/logout',{method:'POST',headers:headers(config,token)}).catch(()=>{});
       if(clearProject){config=null;write(CONFIG_KEY,null);}meta={...emptyMeta(),deviceId:meta.deviceId,tombstones:meta.tombstones||{}};persist();emit(clearProject?'未配置':'等待登录',clearProject?'已移除项目资料。':'已退出同步账号。');
@@ -255,6 +259,7 @@
               const entries=[];
               for(const sense of item.senses)entries.push({entry_id:await hash(JSON.stringify([item.word,sense])),word:item.word,content:sense,created_by:uid,quality:'ai_candidate'});
               await request('/rest/v1/shared_vocabulary?on_conflict=entry_id',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify(entries)});
+              clearSharedPages();
             }
             const identity=JSON.stringify(item),queue=read(OUTBOX,[]).filter(entry=>JSON.stringify(entry)!==identity);
             if(!write(OUTBOX,queue))throw new Error('云端已收到生成记录，本机待上传队列未能更新；重试会自动去重。');
@@ -264,13 +269,38 @@
         finally{vocabJob=null;onStatus?.({...state});}
       })();return vocabJob;
     }
-    async function searchVocabulary(term='',offset=0){
-      if(!await refreshIfNeeded())throw new Error('请先登录词间账号，再浏览共享总词库。');
+    async function vocabularyPage(term='',offset=0,{force=false}={}){
+      const account=session?.user?.id;
+      if(!account||!await refreshIfNeeded()||session?.user?.id!==account)throw new Error('请先登录词间账号，再浏览共享总词库。');
       const query=String(term).trim().toLowerCase();if(query&&!/^[a-z '-]{1,120}$/.test(query))throw new Error('请输入英文单词或短语。');
-      const params=new URLSearchParams({select:'entry_id,word,content,quality,created_at',order:'word.asc,entry_id.asc',limit:'40',offset:String(Math.max(0,Number(offset)||0))});
+      const start=Math.max(0,Math.floor(Number(offset)||0)),key=JSON.stringify([account,query,start]);
+      const cached=sharedPages.get(key);
+      if(!force&&cached&&Date.now()-cached.time<300000){
+        sharedPages.delete(key);sharedPages.set(key,cached);
+        return cached;
+      }
+      if(pageRequests.has(key))return pageRequests.get(key);
+      const version=pageVersion;
+      // 多取一行判断是否还有下一页，正好 40 条也不会出现空白尾页。
+      const params=new URLSearchParams({select:'entry_id,word,content,quality,created_at',order:'word.asc,entry_id.asc',limit:'41',offset:String(start)});
       if(query)params.set('word','ilike.'+query+'*');
-      try{return await request('/rest/v1/shared_vocabulary?'+params,{method:'GET'});}catch(error){throw new Error(vocabularyError(error));}
+      const job=(async()=>{
+        let rows;
+        try{rows=await request('/rest/v1/shared_vocabulary?'+params,{method:'GET',cache:'no-store'})}
+        catch(error){throw new Error(vocabularyError(error))}
+        if(session?.user?.id!==account)throw new Error('账号已切换，请重新查询。');
+        if(!Array.isArray(rows))throw new Error('共享词库暂时不可用，请稍后重试。');
+        const result={rows:rows.slice(0,40),more:rows.length>40,time:Date.now()};
+        if(version===pageVersion){
+          sharedPages.delete(key);sharedPages.set(key,result);
+          if(sharedPages.size>6)sharedPages.delete(sharedPages.keys().next().value);
+        }
+        return result;
+      })();
+      pageRequests.set(key,job);
+      try{return await job}finally{if(pageRequests.get(key)===job)pageRequests.delete(key)}
     }
+    async function searchVocabulary(term='',offset=0){return (await vocabularyPage(term,offset)).rows}
     async function reportRequest(path,options){
       if(!await refreshIfNeeded())throw Error('请先在数据与设置中登录词间账号。');
       const owner=session.user.id;
@@ -286,7 +316,7 @@
     }
     const submitReport=({word,kind,category,question,issue})=>reportRequest('',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({word,kind,category,question,issue})});
     const myReports=()=>reportRequest('?select=word,kind,category,created_at,status,reply,question,issue&order=created_at.desc&limit=50',{method:'GET'});
-    return {submitReport,myReports,configured:()=>configured(),status:()=>({...state,configured:configured(),managed:Boolean(builtIn),signedIn:sessionValid(),projectUrl:config?.url||'',account:meta.account||'',lastError:meta.lastError||'',lastSeenAt:Number(meta.lastSeenAt)||0}),saveConfig,signUp,signIn,changePassword,logout,start,diagnose,sync,uploadLocal,downloadRemote,markLocalChange,heartbeat,projectHeartbeat,merge,queueGenerated,flushGenerated,vocabularyStatus,searchVocabulary};
+    return {submitReport,myReports,configured:()=>configured(),status:()=>({...state,configured:configured(),managed:Boolean(builtIn),signedIn:sessionValid(),projectUrl:config?.url||'',account:meta.account||'',lastError:meta.lastError||'',lastSeenAt:Number(meta.lastSeenAt)||0}),saveConfig,signUp,signIn,changePassword,logout,start,diagnose,sync,uploadLocal,downloadRemote,markLocalChange,heartbeat,projectHeartbeat,merge,queueGenerated,flushGenerated,vocabularyStatus,searchVocabulary,vocabularyPage};
   }
   return {create,merge,cleanUrl};
 });
