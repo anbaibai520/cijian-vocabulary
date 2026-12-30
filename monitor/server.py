@@ -4,6 +4,7 @@ import urllib.request as http
 from urllib.error import HTTPError, URLError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from contextlib import contextmanager, closing
 
 ROOT=Path(__file__).resolve().parent
 DB=ROOT/'history.sqlite3'
@@ -14,7 +15,7 @@ PUBLIC='https://anbaibai520.github.io/cijian-vocabulary/'
 SERVICES=[
  ('web','学习网页版','GitHub Pages',PUBLIC),
  ('auth','账号服务','Supabase Auth','/auth/v1/health'),
- ('sync','学习进度同步','Supabase REST','/rest/v1/learning_states?select=user_id&limit=0'),
+ ('sync','学习进度同步','Supabase REST','/rest/v1/learning_states?select=user_id,revision,state,tombstones,updated_at&limit=0'),
  ('shared','共享词库','Supabase REST','/rest/v1/cijian_vocab_health?select=service,ready&service=eq.shared_vocabulary'),
  ('personal','个人生成词库','Supabase REST','/rest/v1/cijian_vocab_health?select=service,ready&service=eq.generated_vocab_private'),
  ('worker','AI 服务与 D1','Cloudflare Workers','/health')]
@@ -72,8 +73,8 @@ def probe(item,settings):
                 ok=isinstance(obj,dict) and bool(obj.get('version') or obj.get('name'))
                 detail='认证服务有响应' if ok else '服务响应格式异常'
             else:
-                ok=isinstance(json.loads(data),list)
-                detail='接口可达，未读取用户记录' if ok else '接口响应格式异常'
+                ok=json.loads(data)==[]
+                detail='同步字段检查通过，未读取用户记录' if ok else '接口响应格式异常'
     except HTTPError as exc:
         status=exc.code
         try:code=json.loads(exc.read(4096)).get('code')
@@ -91,10 +92,13 @@ def probe(item,settings):
         ok,detail=False,'无法解析服务响应'
     return ('ok' if ok else 'error',status,round((time.monotonic()-t)*1000),detail)
 
+@contextmanager
 def db():
-    conn=sqlite3.connect(DB,timeout=10)
-    conn.row_factory=sqlite3.Row
-    return conn
+    # sqlite3 的事务上下文只负责提交或回滚，连接也须及时释放。
+    with closing(sqlite3.connect(DB,timeout=10)) as conn:
+        conn.row_factory=sqlite3.Row
+        with conn:
+            yield conn
 def init():
     with db() as c:
         c.executescript("""
@@ -109,6 +113,7 @@ last=0
 interval=300
 def collect():
     global running,last
+    committed=None
     try:
         settings=config()
         with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
@@ -117,9 +122,10 @@ def collect():
         with db() as c:
             c.executemany('INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?)',[(now,s[0],*row) for s,row in zip(SERVICES,results)])
             c.execute('DELETE FROM samples WHERE ts<?',(now-7*86400,))
+        committed=now
     finally:
         with lock:
-            last=int(time.time())
+            if committed is not None:last=committed
             running=False
         wake.set()
 
@@ -137,13 +143,19 @@ def timer():
         wake.clear()
         if interval and not running and time.time()-last>=interval:check()
 
-def rows():
+def rows(after=0,until=None):
+    # 只发送提交成功的批次，利用 (ts,id) 主键跳过浏览器已经收到的历史。
+    start=max(int(time.time())-7*86400,after+1)
     with db() as c:
-        return [dict(r) for r in c.execute('SELECT * FROM samples WHERE ts>=? ORDER BY ts,id',(int(time.time())-7*86400,))]
-def snapshot(since=None):
+        return [dict(r) for r in c.execute('SELECT * FROM samples WHERE ts BETWEEN ? AND ? ORDER BY ts,id',
+                (start,until if until is not None else 2**63-1))]
+def snapshot(since=None,incremental=False):
     with lock:
         data=dict(busy=running,last=last,period=interval,now=int(time.time()),services=SERVICES)
-    if since!=data['last']:data['rows']=rows()
+    if incremental and since is not None and 0<since<=data['last']:
+        if since<data['last']:data['append']=rows(since,data['last'])
+    elif since!=data['last'] or incremental:
+        data['rows']=rows(until=data['last'])
     return data
 
 class LocalServer(ThreadingHTTPServer):
@@ -168,8 +180,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get('Host')==f'{HOST}:{PORT}' and self.headers.get('Origin',BASE)==BASE
     def do_GET(self):
         if not self.valid():return self.send({},code=403)
-        req=re.fullmatch(r'/api/status(?:\?since=(\d{1,12}))?',self.path)
-        if req:return self.send(snapshot(int(req[1]) if req[1] else None))
+        req=re.fullmatch(r'/api/status(?:\?(since|after)=(\d{1,12}))?',self.path)
+        if req:return self.send(snapshot(int(req[2]) if req[2] else None,req[1]=='after'))
         if self.path=='/api/public-project':
             url,anon,_=config()
             return self.send({'url':url,'anon':anon})

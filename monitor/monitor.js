@@ -67,10 +67,14 @@ function warn(text){$('alert').hidden=!text;$('alert').textContent=text}
 async function poll(){
   if(stopped||polling)return;polling=true;
   try{
-    const res=await fetch('/api/status'+(data?'?since='+data.last:''));
+    const res=await fetch('/api/status'+(data?'?after='+data.last:''));
     if(!res.ok)throw Error();
     const update=await res.json();
-    data={...data,...update};
+    // 首次为完整历史，后续只接收上次时间戳之后的检测批次。
+    const history=update.rows??(update.append?data.rows.concat(update.append):data.rows);
+    delete update.append;
+    data={...data,...update,rows:history};
+    if(history.length&&history[0].ts<update.now-7*86400)data.rows=history.filter(r=>r.ts>=update.now-7*86400);
     warn('');
     if(document.activeElement!==$('interval'))$('interval').value=data.period;
     $('time').textContent=(data.last?'最近检测 '+time(data.last):'尚无检测记录')+'　·　'+(data.busy?'正在检测…':data.period?'下次检测 '+time(data.last+data.period):'已暂停自动检测');
