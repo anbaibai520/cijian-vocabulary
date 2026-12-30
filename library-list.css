@@ -233,3 +233,12 @@
 .home-study-controls .end-round{margin:0;padding:0;border:0;min-width:0}
 .home-study-controls .end-round summary{cursor:pointer;font-size:14px;color:var(--muted);padding:12px 0}
 .home-study-controls .end-round p{display:block;margin:0 0 10px;font-size:14px;line-height:1.6;color:var(--ink)}
+
+#question-audit .report-preview,#my-feedback p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
+#question-audit .report-preview{background:var(--soft,#eef3fa);border-radius:14px;padding:14px}
+#question-audit .report-note{font-size:13px;color:var(--muted);line-height:1.5}
+#question-audit .dialog-footer{display:flex;flex-wrap:wrap;gap:8px}
+#question-audit .dialog-footer button{flex:1 0 auto}
+#my-feedback details{padding:14px 0;border-top:1px solid var(--line)}
+#my-feedback summary{cursor:pointer}
+#my-feedback{max-height:85dvh;overflow:auto}

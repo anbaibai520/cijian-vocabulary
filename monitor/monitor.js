@@ -27,9 +27,20 @@ function chart(){
   dom.innerHTML='<svg viewBox="0 0 1000 145" preserveAspectRatio="none"><path d="M0 13H1000M0 72H1000M0 130H1000" stroke="#dbe4e4" stroke-dasharray="4 4"/><polygon points="12,130 '+points+' 988,130" fill="#15988010"/><polyline points="'+points+'" fill="none" stroke="#168a72" stroke-width="2.5"/>'+rows.map((r,i)=>'<circle cx="'+x(i)+'" cy="'+y(r.ms)+'" r="5" fill="'+(r.state==='ok'?'#168a72':'#e16c4d')+'"><title>'+time(r.ts)+' · '+ms(r.ms)+' · '+label[r.state]+'</title></circle>').join('')+'</svg><div class="row dim"><span>'+time(rows[0].ts)+'</span><span>最高 '+ms(peak)+' · '+rows.length+' 次</span><span>'+time(rows.at(-1).ts)+'</span></div>';
 }
 function logs(){
-  const errors=data.rows.filter(r=>r.state==='error').reverse(),pages=Math.max(1,Math.ceil(errors.length/12));
+  const incidents=[],open=new Map();
+  for(const r of data.rows){
+    if(r.state==='error'){
+      const last=open.get(r.id);
+      if(last&&last.detail===r.detail&&last.code===r.code){last.count++;continue}
+      const entry={...r,count:1};incidents.push(entry);open.set(r.id,entry);
+    }else if(r.state==='ok'&&open.has(r.id)){
+      for(const entry of incidents)if(entry.id===r.id&&!entry.end)entry.end=r.ts;
+      open.delete(r.id);
+    }
+  }
+  const errors=incidents.reverse(),pages=Math.max(1,Math.ceil(errors.length/12));
   page=Math.min(Math.max(0,page),pages-1);
-  $('logs').innerHTML=errors.slice(page*12,page*12+12).map(r=>'<p><span>'+time(r.ts)+'</span><b>'+name(r.id)+'</b><span>HTTP '+(r.code||'—')+'</span><span>'+r.detail+'</span></p>').join('')||'<p>暂无异常记录</p>';
+  $('logs').innerHTML=errors.slice(page*12,page*12+12).map(r=>'<p><span>'+time(r.ts)+'</span><b>'+name(r.id)+'</b><span>'+(r.end?'已恢复':'待复查')+'</span><span>'+(r.code||'连接异常')+' · '+r.detail+' × '+r.count+(r.end?' · 恢复于 '+time(r.end):'')+'</span></p>').join('')||'<p>暂无异常记录</p>';
   $('prev').disabled=!page;$('next').disabled=page+1>=pages;$('page').textContent=(page+1)+' / '+pages+' 页 · 共 '+errors.length+' 条';
 }
 function render(){
@@ -74,7 +85,7 @@ async function action(path){
   try{
     const r=await fetch('/api/'+path,{method:'POST',headers:{'X-Monitor':'1'}});
     if(!r.ok)throw Error();
-    if(path==='stop'){stopped=true;$('dialog').close();warn('监控已停止。再次打开桌面快捷方式即可启动。');$('interval').disabled=$('refresh').disabled=true;return}
+    if(path==='stop'){window.clearWords?.();stopped=true;$('dialog').close();warn('监控已停止。再次打开桌面快捷方式即可启动。');$('interval').disabled=$('refresh').disabled=true;return}
     await poll();
   }catch{warn('本机服务操作失败，请重新打开监控面板。')}
 }
@@ -89,6 +100,8 @@ $('service').onchange=chart;
 $('prev').onclick=()=>{page--;logs()};$('next').onclick=()=>{page++;logs()};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('nav button').forEach(n=>n.setAttribute('aria-selected',String(n===b)));
+  $('words').hidden=b.dataset.tab!=='words';$('people').hidden=b.dataset.tab!=='people';$('reports').hidden=b.dataset.tab!=='reports';document.querySelector('.heading').hidden=!['home','events'].includes(b.dataset.tab);
+  window.wordView?.(b.dataset.tab);
   $('title').textContent=b.textContent;$('events').hidden=b.dataset.tab!=='events';$('home').hidden=b.dataset.tab!=='home';
 });
 poll();setInterval(()=>{if(!document.hidden)poll()},4000);

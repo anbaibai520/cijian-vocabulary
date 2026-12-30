@@ -271,7 +271,22 @@
       if(query)params.set('word','ilike.'+query+'*');
       try{return await request('/rest/v1/shared_vocabulary?'+params,{method:'GET'});}catch(error){throw new Error(vocabularyError(error));}
     }
-    return {configured:()=>configured(),status:()=>({...state,configured:configured(),managed:Boolean(builtIn),signedIn:sessionValid(),projectUrl:config?.url||'',account:meta.account||'',lastError:meta.lastError||'',lastSeenAt:Number(meta.lastSeenAt)||0}),saveConfig,signUp,signIn,changePassword,logout,start,diagnose,sync,uploadLocal,downloadRemote,markLocalChange,heartbeat,projectHeartbeat,merge,queueGenerated,flushGenerated,vocabularyStatus,searchVocabulary};
+    async function reportRequest(path,options){
+      if(!await refreshIfNeeded())throw Error('请先在数据与设置中登录词间账号。');
+      const owner=session.user.id;
+      try{
+        const result=await request('/rest/v1/cijian_reports'+path,{cache:'no-store',...options});
+        if(session?.user?.id!==owner)throw Error('账号已切换，请重新打开。');
+        return result;
+      }catch(e){
+        if(e.status===409)throw Error('相同问题已提交，请在「我的反馈」查看进度。');
+        if(e.status===404)throw Error('反馈服务暂未开通，请稍后重试。');
+        throw e;
+      }
+    }
+    const submitReport=({word,kind,category,question,issue})=>reportRequest('',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({word,kind,category,question,issue})});
+    const myReports=()=>reportRequest('?select=word,kind,category,created_at,status,reply,question,issue&order=created_at.desc&limit=50',{method:'GET'});
+    return {submitReport,myReports,configured:()=>configured(),status:()=>({...state,configured:configured(),managed:Boolean(builtIn),signedIn:sessionValid(),projectUrl:config?.url||'',account:meta.account||'',lastError:meta.lastError||'',lastSeenAt:Number(meta.lastSeenAt)||0}),saveConfig,signUp,signIn,changePassword,logout,start,diagnose,sync,uploadLocal,downloadRemote,markLocalChange,heartbeat,projectHeartbeat,merge,queueGenerated,flushGenerated,vocabularyStatus,searchVocabulary};
   }
   return {create,merge,cleanUrl};
 });

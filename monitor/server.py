@@ -157,7 +157,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type',kind+'; charset=utf-8')
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Cache-Control','no-store')
-        self.send_header('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'")
+        self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('Content-Security-Policy',f"default-src 'self'; connect-src 'self' {config()[0]}; form-action 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'")
         if kind=='text/csv':self.send_header('Content-Disposition','attachment; filename=cijian-status.csv')
         self.send_header('Content-Length',str(len(data)))
         self.end_headers()
@@ -169,6 +170,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.valid():return self.send({},code=403)
         req=re.fullmatch(r'/api/status(?:\?since=(\d{1,12}))?',self.path)
         if req:return self.send(snapshot(int(req[1]) if req[1] else None))
+        if self.path=='/api/public-project':
+            url,anon,_=config()
+            return self.send({'url':url,'anon':anon})
         if self.path=='/api/id':return self.send({'monitor':'cijian-v1'})
         if self.path=='/api/export':
             out=io.StringIO()
@@ -177,7 +181,7 @@ class Handler(BaseHTTPRequestHandler):
             names={s[0]:s[1] for s in SERVICES}
             for r in rows():writer.writerow([time.strftime('%Y-%m-%d %H:%M:%S',time.localtime(r['ts'])),names[r['id']],r['state'],r['code'],r['ms'],r['detail']])
             return self.send(out.getvalue().encode('utf-8-sig'),'text/csv')
-        assets={'/':('index.html','text/html'),'/monitor.css':('monitor.css','text/css'),'/monitor.js':('monitor.js','text/javascript'),'/mark.svg':('mark.svg','image/svg+xml')}
+        assets={'/vocabulary.js':('vocabulary.js','text/javascript'),'/vocabulary.css':('vocabulary.css','text/css'),'/':('index.html','text/html'),'/monitor.css':('monitor.css','text/css'),'/monitor.js':('monitor.js','text/javascript'),'/mark.svg':('mark.svg','image/svg+xml')}
         if self.path not in assets:return self.send({},code=404)
         name,kind=assets[self.path]
         return self.send((ROOT/name).read_bytes(),kind)

@@ -164,16 +164,42 @@
     let dialog=$('#question-audit');
     if(!dialog){
       dialog=document.createElement('dialog');dialog.id='question-audit';dialog.setAttribute('aria-labelledby','audit-title');
-      dialog.innerHTML='<form><h2 id="audit-title">提交题目问题</h2><p>DeepSeek 将核查题干、选项和参考答案。核查可能涉及答案，并可能产生 API 费用；相同内容会优先使用本机缓存。</p><label>哪里有疑问？<textarea name="issue" maxlength="400" rows="3" placeholder="选填，例如：两个选项似乎都对"></textarea></label><section class="audit-result" role="status" aria-live="polite"></section><div class="dialog-footer"><button type="button" class="button" data-close>返回题目</button><button type="submit" class="button primary">提交并核查</button></div></form>';
+      dialog.innerHTML=`<form><h2 id="audit-title">报错与纠错</h2>
+      <label>问题类型<select name="category"><option>答案有误</option><option>选项重复或歧义</option><option>释义或词性</option><option>例句或汉译</option><option>界面与操作</option><option>其他</option></select></label>
+      <p class="report-preview"></p>
+      <label>问题或建议改法<textarea name="issue" maxlength="400" rows="3" placeholder="请勿填写个人信息"></textarea></label>
+      <button type="button" data-edit class="button">修改我的词条</button>
+      <section class="audit-result" role="status"></section>
+      <p class="report-note">提交给管理员会发送上方题目、单词和说明。AI 核查独立进行，可能消耗额度。</p>
+      <div class="dialog-footer"><button type="button" class="button" data-close>返回</button><button type="submit" class="button">AI 核查</button><button type="button" data-report class="button primary">提交给管理员</button></div></form>`;
       document.body.append(dialog);dialog.querySelector('[data-close]').onclick=()=>dialog.close();
     }
     const form=dialog.querySelector('form'),status=dialog.querySelector('.audit-result'),submit=form.querySelector('[type="submit"]');
-    form.reset();status.replaceChildren();submit.disabled=false;submit.textContent='提交并核查';
-    form.elements.issue.oninput=()=>{if(submit.textContent==='核查完成'){submit.disabled=false;submit.textContent='提交并核查';status.replaceChildren();}};
-    const q=C.questionFor(word,type),question={
-      prompt:type==='spelling'?$('.review-primary h1')?.textContent||q.prompt:q.prompt,
-      answer:q.answers||q.answer,options:[...(session.choiceOptions||[])],pos:word.pos
+    form.reset();status.replaceChildren();submit.disabled=false;submit.textContent='AI 核查';
+    const q=C.questionFor(word,type),item=session.queue[session.index],special=!!session.special;
+    const question={
+      prompt:special?item.sentence:type==='spelling'?$('.review-primary h1')?.textContent||q.prompt:q.prompt,
+      answer:special?item.answer:q.answers||q.answer,options:special?item.options:['meaning','pos'].includes(type)?[...(session.choiceOptions||[])]:[],pos:word.pos
     };
+    const display=x=>Array.isArray(x)?x.join(' / '):String(x??'');
+    const preview=[word.word,question.prompt,question.options?.length?'选项 · '+display(question.options):'', '参考答案 · '+display(question.answer),'我的回答 · '+(display(session.answer)||'未作答')].filter(Boolean).join('\n');
+    form.querySelector('.report-preview').textContent=preview;
+    const send=form.querySelector('[data-report]'),edit=form.querySelector('[data-edit]');
+    send.disabled=false;send.textContent='提交给管理员';
+    edit.hidden=!word.id||!wordById(word.id);
+    edit.onclick=()=>{dialog.close();editWord(wordById(word.id));};
+    const visit=C.uid();dialog.dataset.visit=visit;
+    send.onclick=async()=>{
+      if(send.disabled)return;
+      if(preview.length>2500){status.textContent='题目过长，请先修改词条后重试。';return;}
+      send.disabled=true;send.textContent='提交中…';
+      try{
+        await cloudSync.submitReport({word:word.word,kind:type,category:form.elements.category.value,question:preview,issue:form.elements.issue.value.trim()});
+        if(dialog.dataset.visit!==visit)return;
+        send.textContent='已提交';status.textContent='已提交，可在「数据与设置 → 我的反馈」查看回复。';
+      }catch(e){if(dialog.dataset.visit===visit){status.textContent=e.message;send.disabled=false;send.textContent='重新提交';}}
+    };
+    form.elements.issue.oninput=()=>{dialog.dataset.requestId='';submit.disabled=false;submit.textContent='AI 核查';status.replaceChildren();};
     form.onsubmit=async event=>{
       event.preventDefault();if(submit.disabled)return;
       const issue=form.elements.issue.value;submit.disabled=true;status.textContent='正在核查题目…';
@@ -188,7 +214,7 @@
         submit.textContent='核查完成';
       }catch(error){if(dialog.open&&dialog.dataset.requestId===requestId){status.textContent='核查未完成：'+error.message;submit.disabled=false;submit.textContent='重试核查';}}
     };
-    dialog.addEventListener('close',()=>{dialog.dataset.requestId='';},{once:true});dialog.showModal();
+    dialog.addEventListener('close',()=>{dialog.dataset.requestId='';dialog.dataset.visit='';},{once:true});dialog.showModal();
   }
   // 词义始终四选一。多词性的词改为“全部选出”的多选题，至少保留一个干扰项；
   // 单词性仍保持原来的四选一，避免把简单题变复杂。
@@ -881,6 +907,25 @@
     if(section.querySelector('#cloud-logout'))section.querySelector('#cloud-logout').onclick=()=>{cloudSync.logout();renderSettings();notice('已退出同步账号，本机词库仍然保留。');};
     return section;
   }
+  async function showMyReports(){
+    const d=document.createElement('dialog');d.id='my-feedback';
+    d.innerHTML='<div class="dialog-head"><h2>我的反馈</h2><button class="button">关闭</button></div><section>正在读取…</section>';
+    d.querySelector('button').onclick=()=>d.close();d.onclose=()=>d.remove();
+    document.body.append(d);d.showModal();const target=d.querySelector('section');
+    try{
+      const list=await cloudSync.myReports();if(!d.open)return;
+      target.textContent=list.length?'最近 50 条以内的反馈':'还没有提交过反馈。';
+      for(const r of list){
+        const box=document.createElement('details'),title=document.createElement('summary'),info=document.createElement('p');
+        title.textContent=r.word+' · '+r.category+' · '+({pending:'待处理',corrected:'已给出纠正',explained:'已解释'}[r.status]||'待处理');
+        info.textContent=[new Date(r.created_at).toLocaleString(),r.question,r.issue,r.reply?'管理员回复 · '+r.reply:''].filter(Boolean).join('\n');
+        box.append(title,info);
+        const current=state.words.find(w=>C.key(w.word)===C.key(r.word));
+        if(current&&r.reply){const button=document.createElement('button');button.className='button';button.textContent='对照回复修改我的词条';button.onclick=()=>{d.close();editWord(current)};box.append(button)}
+        target.append(box);
+      }
+    }catch(error){target.textContent=error.message}
+  }
   function renderSettings(){
     $('#view').innerHTML=heading('YOUR DATA, IN YOUR HANDS','数据与设置','')+`<section class="settings-section"><h2>备份与恢复</h2><div class="actions"><button class="button primary" id="export">导出完整备份</button><label class="button file-button">导入备份或词表<input id="import-file" type="file" accept=".json,.csv,.tsv,.txt"></label><button class="button" id="export-raw">导出原始存储</button><button class="button" id="export-previous">导出恢复前快照</button></div></section>`;
     $('#view').querySelector('.page-heading').after(cloudSettingsSection());
@@ -891,6 +936,7 @@
     const vocabularyPanel=document.createElement('section');vocabularyPanel.className='settings-section';
     vocabularyPanel.innerHTML='<h2>总词库与生成记录</h2><p id="vocabulary-upload-state" role="status" aria-live="polite"></p><div class="actions"><button class="button" id="upload-generated-vocabulary">补传本机生成记录</button><button class="button" id="browse-shared-vocabulary">浏览共享总词库</button></div>';
     $('#view').append(vocabularyPanel);
+    const feedback=document.createElement('button');feedback.className='button';feedback.textContent='我的反馈';feedback.id='my-reports';feedback.onclick=showMyReports;vocabularyPanel.append(feedback);
     const paintVocabulary=()=>{const node=$('#vocabulary-upload-state');if(!node)return;const status=cloudSync.vocabularyStatus();node.textContent=status.message+' 待上传 '+status.pending+' 条。';};
     window.CijianVocabularyStatusUpdate=paintVocabulary;paintVocabulary();
     $('#upload-generated-vocabulary').onclick=async()=>{try{contentEditor.backfillGenerated();await cloudSync.flushGenerated();paintVocabulary();}catch(error){notice(error.message,true);}};
