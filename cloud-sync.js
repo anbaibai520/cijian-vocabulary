@@ -1,14 +1,14 @@
 /*
- * Supabase 同步适配器。
+ * 正式网页使用 Cloudflare D1。旧版 WebView 和独立项目保留原同步适配器。
  *
  * 设计原则：本机保存永远先完成；云端只复制已经落盘的数据，网络失败绝不阻塞背词。
  * 这里仅使用 Supabase 的 anon key 和用户 access token；service_role key 绝不能放进 APK。
  */
 (function(root,factory){
-  const api=factory(root.VocabCore,root.localStorage,root.fetch?.bind(root),root.CijianSupabaseConfig,root.CijianWorkerUrl);
+  const api=factory(root.VocabCore,root.localStorage,root.fetch?.bind(root),root.CijianSupabaseConfig,root.CijianWorkerUrl,root.location?.origin==='https://anbaibai520.github.io'?(root.CijianD1||(()=>async()=>{throw Error('请刷新网页后重试。')})):null);
   if(typeof module==='object'&&module.exports)module.exports=factory;
   else root.VocabCloudSync=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(C,storage,fetcher,bundledConfig,workerUrl){
+})(typeof globalThis!=='undefined'?globalThis:this,function(C,storage,fetcher,bundledConfig,workerUrl,independent){
   'use strict';
   const CONFIG_KEY='wordspace-supabase-config-v1',SESSION_KEY='wordspace-supabase-session-v1',META_KEY='wordspace-supabase-meta-v1';
   const TABLE='learning_states';
@@ -54,11 +54,14 @@
   }
   function create({onRemoteState,onStatus}={}){
     const builtIn=bundledConfig?.url&&bundledConfig?.anonKey?{url:cleanUrl(bundledConfig.url),anonKey:String(bundledConfig.anonKey).trim()}:null;
+    const direct=independent?.(fetcher,builtIn);
     const storedConfig=read(CONFIG_KEY,null),configChanged=Boolean(builtIn&&storedConfig&&(storedConfig.url!==builtIn.url||storedConfig.anonKey!==builtIn.anonKey));
     // 正式版已内置词间服务时，旧版遗留的手动配置不能继续覆盖它。否则界面显示
     // “受管理”，实际请求却仍发往旧项目，用户也没有入口修正。
     let config=builtIn||storedConfig,session=read(SESSION_KEY,null),meta={...emptyMeta(),...read(META_KEY,{})},timer=null,busy=false,syncing=null,lastLocalWords=new Map();
     if(builtIn)write(CONFIG_KEY,builtIn);
+    const needsMove=direct&&session&&!/^cj2_[0-9a-f]{64}$/.test(session.access_token);
+    if(needsMove){session=null;write(SESSION_KEY,null)}
     if(configChanged){session=null;write(SESSION_KEY,null);meta={...emptyMeta(),deviceId:meta.deviceId,tombstones:meta.tombstones||{}};write(META_KEY,meta);}
     if(!meta.tombstones||typeof meta.tombstones!=='object'||Array.isArray(meta.tombstones))meta.tombstones={};
     const state={phase:'未配置',message:'尚未连接 Supabase',account:read(META_KEY,{})?.account||'',lastSyncAt:0};
@@ -75,7 +78,7 @@
     let libraryPass=null,libraryWait=null,skipMirrorUntil=0;
     let epoch=0,refreshing=null,changes=0,latest=null;
     let copyTimer,copyRevision='',retryCopyAt=0;
-    const canCopy=()=>builtIn?.url==='https://asobgamffdqworpfhuja.supabase.co'&&config?.url===builtIn.url&&
+    const canCopy=()=>!direct&&builtIn?.url==='https://asobgamffdqworpfhuja.supabase.co'&&config?.url===builtIn.url&&
       workerUrl==='https://cijian-api.cijian-vocabulary.workers.dev'&&Date.now()>=retryCopyAt;
     function invalidate(){
       clearTimeout(copyTimer);copyRevision='';retryCopyAt=0;
@@ -88,7 +91,7 @@
     async function request(path,options={},token=session?.access_token){
       if(!configured())throw new Error('请先保存 Supabase 项目地址和匿名密钥。');
       if(typeof fetcher!=='function')throw new Error('当前环境不支持联网同步。');
-      let response;try{response=await fetcher(config.url+path,{cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(30000),...options,headers:{...headers(config,token,options.headers||{}),...(options.headers||{})}});}
+      let response;try{response=direct?await direct(path,{signal:globalThis.AbortSignal?.timeout?.(30000),...options},token):await fetcher(config.url+path,{cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(30000),...options,headers:{...headers(config,token,options.headers||{}),...(options.headers||{})}});}
       catch(error){throw new Error(error.name==='TimeoutError'?'同步请求超时，本机数据已保留。':'无法连接词间同步服务，请检查网络后重试。');}
       const text=await response.text();let data=null;try{data=text?JSON.parse(text):null;}catch{data=text;}
       if(!response.ok){let message=data?.msg||data?.message||data?.error_description||`请求失败（${response.status}）`;
@@ -102,7 +105,7 @@
       if(!sessionValid())return false;
       const expires=Number(session.expires_at||0)*1000;
       if(expires>Date.now()+60000)return true;
-      if(!session.refresh_token){logout();return false;}
+      if(!session.refresh_token){clearExpiredSession();return false;}
       // 多个读取并行启动时只刷新一次，迟到的响应不得恢复已退出账号。
       if(refreshing)return refreshing;
       const generation=epoch;
@@ -133,6 +136,7 @@
     }
     async function projectHeartbeat(){
       // 未登录也做一次受 RLS 保护的空查询；不会读取任何用户资料。
+      if(direct){const info=await request('/status');if(!info?.ready)throw Error('新同步服务初始化中。');meta.lastSeenAt=Date.now();persist();return true}
       await request(`/rest/v1/${TABLE}?select=user_id&limit=0`,{method:'GET'},config.anonKey);
       meta.lastSeenAt=Date.now();persist();return true;
     }
@@ -320,7 +324,7 @@
       const local=getState();latest=local;setBaseline(local);
       if(!configured()){emit('未配置','跨设备同步尚未启用。');return false;}
       if(!sessionValid()){
-        try{await projectHeartbeat();emit('等待登录','同步服务已连接，请登录后同步个人数据。');}
+        try{await projectHeartbeat();emit('等待登录',needsMove?'同步服务已升级，用原账号登录即可迁移词库和进度。':'同步服务已连接，请登录后同步个人数据。');}
         catch(error){emit('同步暂不可用',String(error.message||error));}
         return false;
       }
@@ -364,7 +368,8 @@
     function logout({clearProject=false}={}){
       const token=session?.access_token;invalidate();session=null;write(SESSION_KEY,null);
       // 本机立即退出；有网络时同时请求服务端撤销当前会话，失败也不恢复本机登录。
-      if(token&&configured()&&typeof fetcher==='function')fetcher(config.url+'/auth/v1/logout',{method:'POST',headers:headers(config,token)}).catch(()=>{});
+      if(direct&&token)void direct('/auth/v1/logout',{method:'POST'},token).catch(()=>{});
+      else if(token&&configured()&&typeof fetcher==='function')fetcher(config.url+'/auth/v1/logout',{method:'POST',headers:headers(config,token)}).catch(()=>{});
       if(clearProject){config=null;write(CONFIG_KEY,null);}meta={...emptyMeta(),deviceId:meta.deviceId,tombstones:meta.tombstones||{}};persist();emit(clearProject?'未配置':'等待登录',clearProject?'已移除项目资料。':'已退出同步账号。');
     }
     const OUTBOX='cijian-generated-vocabulary-v1';let vocabJob=null,vocabMessage='生成记录先保存在本机，登录后归集。';
@@ -501,7 +506,7 @@
         let rows;
         const generation=epoch;
         try{
-          rows=await replicaPage(query,start,generation);
+          rows=direct?null:await replicaPage(query,start,generation);
           checkSession(generation);
           if(!rows)rows=await request('/rest/v1/shared_vocabulary?'+params,{method:'GET',cache:'no-store'});
           checkSession(generation);
@@ -535,7 +540,7 @@
     }
     const submitReport=({word,kind,category,question,issue})=>reportRequest('',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({word,kind,category,question,issue})});
     const myReports=()=>reportRequest('?select=word,kind,category,created_at,status,reply,question,issue&order=created_at.desc&limit=50',{method:'GET'});
-    return {submitReport,myReports,configured:()=>configured(),status:()=>({...state,configured:configured(),managed:Boolean(builtIn),signedIn:sessionValid(),projectUrl:config?.url||'',account:meta.account||'',lastError:meta.lastError||'',lastSeenAt:Number(meta.lastSeenAt)||0}),saveConfig,signUp,signIn,changePassword,logout,start,diagnose,sync,uploadLocal,downloadRemote,markLocalChange,heartbeat,projectHeartbeat,merge,queueGenerated,flushGenerated,vocabularyStatus,searchVocabulary,vocabularyPage};
+    return {submitReport,myReports,configured:()=>configured(),status:()=>({...state,configured:configured(),managed:Boolean(builtIn),signedIn:sessionValid(),projectUrl:direct?workerUrl+'/v2':config?.url||'',account:meta.account||'',lastError:meta.lastError||'',lastSeenAt:Number(meta.lastSeenAt)||0}),saveConfig,signUp,signIn,changePassword,logout,start,diagnose,sync,uploadLocal,downloadRemote,markLocalChange,heartbeat,projectHeartbeat,merge,queueGenerated,flushGenerated,vocabularyStatus,searchVocabulary,vocabularyPage};
   }
   return {create,merge,cleanUrl};
 });
