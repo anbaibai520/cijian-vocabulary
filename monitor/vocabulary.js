@@ -1,6 +1,7 @@
 // 仅在当前页面存放会话。浏览器直接连接项目，不把词条、用户统计和凭据交给本机监控服务。
 (()=>{
   const el=id=>document.getElementById(id),text=(id,s)=>el(id).textContent=s;
+  let direct=null;
   let project,session=null,mode='home',request,expiry,returnTo='words';
   const limit=30,show=x=>x??'—',stamp=x=>x?new Date(x).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'—';
   const safe=(tag,value,cls='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=show(value);return n};
@@ -46,19 +47,21 @@
     const headers={apikey:project.anon,Authorization:'Bearer '+(session?.token||project.anon)};
     if(body)headers['Content-Type']='application/json';
     let res;
-    try{res=await fetch(project.url+path,{headers,cache:'no-store',credentials:'omit',redirect:'error',
+    try{res=direct?await direct(path,{method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,
+      signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])},session?.token):await fetch(project.url+path,{headers,cache:'no-store',credentials:'omit',redirect:'error',
       signal:AbortSignal.any([signal,AbortSignal.timeout(22000)]),method:body?'POST':'GET',body:body?JSON.stringify(body):undefined})}
     catch{throw Error('网络不可用或请求超时，请重试。')}
     if(signal.aborted)throw Error('会话已结束。');
     if(res.status===403&&session){leave('当前账号没有管理员权限。');throw Error('没有权限。')}
     if(res.status===401&&session){leave('会话已过期，请重新登录。');throw Error('请重新登录。')}
-    if(!res.ok)throw Error(res.status===403?'当前账号没有管理员权限。':res.status===429?'请求频繁，请稍后再试。':path.startsWith('/auth/')?'账号或密码不正确，请检查后重试。':res.status===404?'项目尚未开通该接口。':'读取失败（HTTP '+res.status+'），请重试。');
+    if(!res.ok)throw Error(res.status===503?'服务暂不可用，请稍后再试。':res.status===403?'当前账号没有管理员权限。':res.status===429?'请求频繁，请稍后再试。':path.startsWith('/auth/')?'账号或密码不正确，请检查后重试。':res.status===404?'项目尚未开通该接口。':'读取失败（HTTP '+res.status+'），请重试。');
     return res.json();
   }
   function leave(message=''){
     const old=session;session=null;clearTimeout(expiry);reset();el('login').reset();
     el('signin').hidden=false;el('connected').hidden=true;
-    if(old)fetch(project.url+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:project.anon,Authorization:'Bearer '+old.token},credentials:'omit',cache:'no-store',redirect:'error',keepalive:true}).catch(()=>{});
+    if(old&&direct)void direct('/auth/v1/logout',{method:'POST'},old.token).catch(()=>{});
+    else if(old)fetch(project.url+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:project.anon,Authorization:'Bearer '+old.token},credentials:'omit',cache:'no-store',redirect:'error',keepalive:true}).catch(()=>{});
     if(['people','reports','ai'].includes(mode))document.querySelector('[data-tab=words]').click();
     text('word-status',message);
   }
@@ -71,6 +74,7 @@
     try{
       project=await (await fetch('/api/public-project',{cache:'no-store',signal:ctl.signal})).json();
       if(!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(project.url)||!project.anon)throw Error('项目配置缺失。');
+      direct=el('backend').value==='d1'?window.CijianD1(fetch,{url:project.url,anonKey:project.anon}):null;
       const data=await call('/auth/v1/token?grant_type=password',ctl.signal,{email:user+'@cijian.invalid',password});
       if(ctl.signal.aborted)return;
       if(!data.access_token||!data.user?.id)throw Error('登录响应不完整。');
@@ -273,15 +277,15 @@
     const signal=request.signal;
     button.disabled=true;text('ai-status','正在读取今日用量…');
     try{
-      const ticket=await call('/rest/v1/rpc/cijian_bridge_ticket',signal,{p:'usage'});
+      const ticket=direct?null:await call('/rest/v1/rpc/cijian_bridge_ticket',signal,{p:'usage'});
       if(signal.aborted)return;
-      if(typeof ticket!=='string'||!/^[0-9a-f-]{36}$/.test(ticket))throw Error();
-      const response=await fetch('https://cijian-api.cijian-vocabulary.workers.dev/admin/usage',{
+      if(!direct&&(typeof ticket!=='string'||!/^[0-9a-f-]{36}$/.test(ticket)))throw Error();
+      const response=direct?await direct('/admin/usage',{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])},session.token):await fetch('https://cijian-api.cijian-vocabulary.workers.dev/admin/usage',{
         headers:{Authorization:'Bearer '+ticket},cache:'no-store',credentials:'omit',redirect:'error',
         signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
       if([401,403].includes(response.status))return signal.aborted?undefined:leave('统计授权已失效，请重新登录管理员账号。');
       if(!response.ok)throw Error();
-      const {day,policy:p,totals:t,keyConfigured,seats,replicas}=await response.json();
+      const {day,policy:p,totals:t,keyConfigured,seats,replicas,accounts,backups}=await response.json();
       if(signal.aborted)return;
       const fmt=n=>Number(n).toLocaleString('zh-CN');
       const metric=(label,value,note)=>{
@@ -302,7 +306,7 @@
       el('ai-seats').replaceChildren(...rows);
       text('ai-detail',(rows.length?'':'暂无试用席位。')+'已选功能 · '+(features||'无'));
       aiUpdated=Date.now();
-      text('ai-status',day+' · 更新于 '+stamp(aiUpdated)+' · D1 个人副本 '+replicas+' 份');
+      text('ai-status',day+' · 更新于 '+stamp(aiUpdated)+(direct?' · 正式库 '+accounts+' 个账号 · '+backups+' 份进度':' · 旧库副本 '+replicas+' 份'));
     }catch{
       if(!signal.aborted)text('ai-status',aiUpdated?'刷新失败，仍显示 '+stamp(aiUpdated)+' 的统计。':'无法读取用量，请检查网络和管理员权限后重试。');
     }finally{if(!signal.aborted)button.disabled=false}
@@ -318,7 +322,7 @@
     }
     el('signin').hidden=!!session;el('connected').hidden=!session;
     if(view==='ai')return loadAI();
-    if(session){text('source-name','全部单词');load(view)}
+    if(session){text('source-name',direct?'正式库 · 全部单词':'旧库 · 全部单词');load(view)}
   };
   el('signout').onclick=el('leave-people').onclick=()=>leave();
   for(const view of Object.keys(ttl))el(refreshId[view]).onclick=()=>load(view,true);

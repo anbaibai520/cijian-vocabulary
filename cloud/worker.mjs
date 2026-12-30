@@ -1,4 +1,6 @@
 // D1 试用服务。部署者通过 D1 控制台发放权限，客户端没有管理接口。
+import {independent} from './independent.mjs';
+import {clean} from './store.mjs';
 import {bridge,cleanSnapshots} from './bridge.mjs';
 import {library} from './library.mjs';
 import proxy from '../ai-proxy.cjs';
@@ -31,6 +33,15 @@ async function handle(req,env){
   const reply=(data,status=200)=>Response.json(data,{status,headers});
   const path=new URL(req.url).pathname;
   // 浏览器只允许本机监控读取管理统计，仍须校验管理员临时凭证。
+  if(path.startsWith('/v2/')){
+    const monitor=origin==='http://127.0.0.1:18761';
+    if(origin&&!monitor&&origin!==env.ALLOWED_ORIGIN)return reply({message:'来源未授权'},403);
+    if(origin)headers['Access-Control-Allow-Origin']=origin;
+    if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,
+      'Access-Control-Allow-Methods':'GET, POST, PATCH, PUT, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, Prefer, apikey'}});
+    return independent(req,{DB:env.DB,LIBRARY_URL:env.LIBRARY_URL,LIBRARY_PUBLISHABLE:env.LIBRARY_PUBLISHABLE,
+      DEEPSEEK_KEY:env.DEEPSEEK_KEY,RESERVED_NAMES:env.RESERVED_NAMES,FRESH_INSTALL:env.FRESH_INSTALL},reply);
+  }
   const allowedOrigin=path==='/admin/usage'?'http://127.0.0.1:18761':env.ALLOWED_ORIGIN;
   if(origin&&origin!==allowedOrigin)return reply({error:'来源未授权'},403);
   if(origin)headers['Access-Control-Allow-Origin']=origin;
@@ -115,6 +126,7 @@ export default {
   async scheduled(event,env){
     const now=Date.now();
     await cleanSnapshots(env.DB,now);
+    await clean(env.DB,now,env.RESERVED_NAMES);
     await env.DB.batch([env.DB.prepare('DELETE FROM results WHERE expires<=?').bind(now),
       env.DB.prepare('DELETE FROM calls WHERE started<?').bind(now-31*86400000)]);
   }

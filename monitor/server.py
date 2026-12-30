@@ -14,11 +14,11 @@ BASE=f'http://{HOST}:{PORT}'
 PUBLIC='https://anbaibai520.github.io/cijian-vocabulary/'
 SERVICES=[
  ('web','学习网页版','GitHub Pages',PUBLIC),
- ('auth','账号服务','Supabase Auth','/auth/v1/health'),
- ('sync','学习进度同步','Supabase REST','/rest/v1/learning_states?select=user_id,revision,state,tombstones,updated_at&limit=0'),
- ('shared','共享词库','Supabase REST','/rest/v1/cijian_vocab_health?select=service,ready&service=eq.shared_vocabulary'),
- ('personal','个人生成词库','Supabase REST','/rest/v1/cijian_vocab_health?select=service,ready&service=eq.generated_vocab_private'),
- ('replica','共享库访问控制','Cloudflare Workers','/library'),
+ ('auth','账号服务','Cloudflare D1','/v2/status'),
+ ('sync','学习进度保护','Cloudflare D1','/v2/rest/v1/learning_states'),
+ ('shared','共享词库保护','Cloudflare D1','/v2/rest/v1/shared_vocabulary'),
+ ('personal','个人资料保护','Cloudflare D1','/v2/auth/v1/user'),
+ ('replica','管理权限检查','Cloudflare D1','/v2/admin/usage'),
  ('worker','AI 服务与 D1','Cloudflare Workers','/health')]
 class NoRedirect(http.HTTPRedirectHandler):
     def redirect_request(self,*args):return None
@@ -42,16 +42,12 @@ def check_table(rows,expected):
 
 def probe(item,settings):
     key,_,_,path=item
-    url,anon,worker=settings
+    _,_,worker=settings
     headers={'User-Agent':'Cijian-Local-Monitor/1.0','Cache-Control':'no-cache'}
-    if key in ('worker','replica'):
+    if key!='web':
         if not worker:return ('pending',None,None,'尚未配置 Worker 地址')
         target=worker+path
-    elif key=='web':target=path
-    else:
-        if not url or not anon:return ('pending',None,None,'缺少公开项目配置')
-        target=url+path
-        headers.update({'apikey':anon,'Authorization':'Bearer '+anon})
+    else:target=path
     t=time.monotonic()
     status=None
     try:
@@ -62,36 +58,23 @@ def probe(item,settings):
             if key=='web':
                 ok='词间' in data.decode('utf-8','ignore') and b'app.js' in data
                 detail='首页内容校验通过' if ok else '返回的内容不是词间首页'
-            elif key=='replica':
+            elif key in ('replica','sync','shared','personal'):
                 ok=False
-                detail='共享库未按预期拒绝匿名请求'
+                detail='接口未按预期拒绝匿名请求'
             elif key=='worker':
                 obj=json.loads(data)
                 ok=obj.get('ready') is True
                 detail=('平台 AI 已启用' if obj.get('aiEnabled') else '数据库就绪，平台 AI 已关闭') if ok else 'D1 尚未就绪'
-            elif key in ('shared','personal'):
-                expected='shared_vocabulary' if key=='shared' else 'generated_vocab_private'
-                ok,detail=check_table(json.loads(data),expected)
             elif key=='auth':
                 obj=json.loads(data)
-                ok=isinstance(obj,dict) and bool(obj.get('version') or obj.get('name'))
-                detail='认证服务有响应' if ok else '服务响应格式异常'
-            else:
-                ok=json.loads(data)==[]
-                detail='同步字段检查通过，未读取用户记录' if ok else '接口响应格式异常'
+                ok=obj.get('version')==2 and obj.get('ready') is True
+                detail='独立登录服务已就绪' if ok else '原账号保护尚未就绪'
     except HTTPError as exc:
         status=exc.code
-        try:
-            err=json.loads(exc.read(4096))
-            if key=='replica' and status==401 and err.get('error')=='需要共享库只读凭证':
-                return ('ok',status,round((time.monotonic()-t)*1000),'无凭证访问已拦截，未读取词条')
-            code=err.get('code')
-        except Exception:code=''
+        if key in ('sync','shared','personal','replica') and status==401:
+            return ('ok',status,round((time.monotonic()-t)*1000),'已拒绝匿名请求，未读取用户数据')
         ok=False
-        detail={'PGRST205':'接口缓存找不到表','42703':'数据表缺少所需字段','42501':'当前访问身份没有权限'}.get(code,{401:'认证未通过',403:'拒绝访问',404:'地址未找到',429:'请求过于频繁',503:'服务暂不可用'}.get(status,'服务返回异常'))
-        if code in ('PGRST205','42703','42501'):detail=code+' · '+detail
-        if key=='sync' and status in (401,403) and code=='42501':
-            return ('locked',status,round((time.monotonic()-t)*1000),'仅登录后可查，未验证读写')
+        detail={401:'认证未通过',403:'拒绝访问',404:'地址未找到',429:'请求频繁',503:'服务暂不可用'}.get(status,'服务返回异常')
     except (URLError,TimeoutError,OSError) as exc:
         reason=getattr(exc,'reason',exc)
         ok=False
@@ -193,6 +176,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=='/api/public-project':
             url,anon,_=config()
             return self.send({'url':url,'anon':anon})
+        if self.path=='/independent.js':return self.send((ROOT.parent/'independent.js').read_bytes(),'text/javascript')
         if self.path=='/api/id':return self.send({'monitor':'cijian-v1'})
         if self.path=='/api/export':
             out=io.StringIO()

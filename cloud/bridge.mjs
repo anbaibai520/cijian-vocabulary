@@ -5,7 +5,7 @@ const logFields=new Set('wordId type rating time elapsed answer usedHint'.split(
 function pick(value,fields){
   return Object.fromEntries(Object.entries(value).filter(([k,v])=>fields.has(k)&&(v===null||typeof v==='string'||typeof v==='boolean'||typeof v==='number')));
 }
-function snapshot(data){
+export function snapshot(data){
   if(data?.version!==1||!Array.isArray(data.words)||!Array.isArray(data.logs))throw Error();
   const words=data.words.map(w=>{
     const review={};
@@ -36,15 +36,7 @@ export async function bridge(req,env,reply,purpose,day){
   const db=env.DB;
   if(purpose==='usage'){
     if(allowed.usage!==true)return reply({error:'需要管理员权限'},403);
-    const policy=await db.prepare('SELECT enabled,daily_calls,daily_tokens,features FROM policy WHERE id=1').first();
-    const totals=await db.prepare(`SELECT count(*) attempts,coalesce(sum(state='ok'),0) completed,
-      coalesce(sum(state='failed'),0) failed,coalesce(sum(state='pending'),0) pending,
-      coalesce(sum(coalesce(input_tokens+output_tokens,reserved)),0) tokens FROM calls WHERE day=?`).bind(day).first();
-    const seats=await db.prepare(`SELECT s.label,s.enabled,s.daily_calls,count(c.id) used FROM seats s
-      LEFT JOIN calls c ON s.id=c.seat AND c.day=? GROUP BY s.id ORDER BY s.label`).bind(day).all();
-    await db.prepare(ddl).run();
-    const replicas=await db.prepare('SELECT count(*) n FROM personal_snapshots').first();
-    return reply({day,policy,keyConfigured:!!env.DEEPSEEK_KEY,totals,seats:seats.results,replicas:replicas.n});
+    return reply(await usage(db,env,day));
   }
   const {owner,revision}=allowed;
   if(typeof owner!=='string'||!owner||typeof revision!=='string'||!revision)return reply({error:'无权读取'},403);
@@ -68,4 +60,16 @@ export async function bridge(req,env,reply,purpose,day){
 export async function cleanSnapshots(db,now){
   await db.prepare(ddl).run();
   await db.prepare('DELETE FROM personal_snapshots WHERE stored_at<?').bind(now-30*86400000).run();
+}
+
+export async function usage(db,env,day){
+    const policy=await db.prepare('SELECT enabled,daily_calls,daily_tokens,features FROM policy WHERE id=1').first();
+    const totals=await db.prepare(`SELECT count(*) attempts,coalesce(sum(state='ok'),0) completed,
+      coalesce(sum(state='failed'),0) failed,coalesce(sum(state='pending'),0) pending,
+      coalesce(sum(coalesce(input_tokens+output_tokens,reserved)),0) tokens FROM calls WHERE day=?`).bind(day).first();
+    const seats=await db.prepare(`SELECT s.label,s.enabled,s.daily_calls,count(c.id) used FROM seats s
+      LEFT JOIN calls c ON s.id=c.seat AND c.day=? GROUP BY s.id ORDER BY s.label`).bind(day).all();
+    await db.prepare(ddl).run();
+    const replicas=await db.prepare('SELECT count(*) n FROM personal_snapshots').first();
+    return {day,policy,keyConfigured:!!env.DEEPSEEK_KEY,totals,seats:seats.results,replicas:replicas.n};
 }

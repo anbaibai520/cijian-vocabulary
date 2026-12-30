@@ -18,8 +18,8 @@
 <article><div class="row panel"><h2>响应时间趋势</h2><select id="service" aria-label="查看服务趋势"></select></div><div id="chart"></div></article>
 </section>
 <section id="words" hidden>
-<article id="signin"><div class="login-copy"><h2>登录云端面板</h2><p>使用词间学习账号登录。仅查询共享总词库，刷新或关闭后清除登录状态与词条。</p></div>
-<form id="login" autocomplete="off"><label>词间账号<input id="user" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="输入账号名"></label>
+<article id="signin"><div class="login-copy"><h2>登录云端面板</h2><p>首次登录正式库会迁移本账号。旧库可单独登录核对。刷新或关闭后清除面板内存。</p></div>
+<form id="login" autocomplete="off"><label>数据来源<select id="backend"><option value="d1">Cloudflare · 正式库</option><option value="old">Supabase · 旧库核对</option></select></label><label>词间账号<input id="user"  required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="输入账号名"></label>
 <label>密码<input id="pass" required type="password" autocomplete="off" placeholder="输入密码"></label><button class="primary">登录并查看</button></form></article>
 <div id="connected" hidden>
 <div class="row controls-v"><h1>共享总词库</h1><div class="controls"><button id="reload-words">重新获取</button><button id="signout">退出并清除</button></div></div>
@@ -54,4 +54,4 @@
 <footer>仅限本机访问 · 自动监控不读取词条，手动查看的内容不进入检测记录。</footer>
 </main>
 <dialog id="dialog"><div class="row"><h2 id="dtitle"></h2><button class="plain" aria-label="关闭" id="close">×</button></div><div id="body"></div></dialog>
-<script src="/monitor.js"></script><script src="/vocabulary.js"></script></html>
+<script src="/independent.js"></script><script src="/monitor.js"></script><script src="/vocabulary.js"></script></html>
