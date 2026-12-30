@@ -1195,6 +1195,12 @@
   // 已配置且登录过的设备在每次程序启动时自动做一次轻量认证请求和同步检查。
   // 请求在后台执行，失败只更新同步状态，不阻塞本地词库和复习。
   cloudSync?.start(()=>state);
+  // 离线学习后网络恢复，自动补传进度和生成记录，不需要再次打开应用。
+  window.addEventListener('online',async()=>{
+    if(!cloudSync?.status().signedIn)return;
+    await cloudSync.sync(state);
+    await cloudSync.flushGenerated();
+  });
   // 只有完成初始化与首次渲染才允许原生壳把本资源版标记为启动成功。
   window.VocabAppReady=true;
   window.VocabGuide?.init({navigate,addWord:()=>editWord(),loadDemo:()=>{navigate('today');$('#load-demo').click();},hasWords:()=>state.words.length>0});

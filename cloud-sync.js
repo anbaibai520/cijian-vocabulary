@@ -71,12 +71,20 @@
     let pageVersion=0;
     function clearSharedPages(){pageVersion++;sharedPages.clear();pageRequests.clear()}
     const sessionValid=()=>Boolean(session?.access_token&&session?.user?.id);
-    const clearExpiredSession=()=>{clearSharedPages();session=null;write(SESSION_KEY,null);emit('等待登录','登录已过期，请重新登录。你的本机词库没有被删除。');};
+    // 会话纪元隔离退出前的慢请求。设备内的写入序号与云端 revision 分开处理。
+    let epoch=0,refreshing=null,changes=0,latest=null;
+    function invalidate(){
+      epoch++;clearTimeout(timer);refreshing=null;latest=null;clearSharedPages();
+    }
+    function checkSession(generation){
+      if(generation!==epoch||!sessionValid())throw new Error('登录状态已变化，请重新同步。');
+    }
+    const clearExpiredSession=()=>{invalidate();session=null;write(SESSION_KEY,null);emit('等待登录','登录已过期，请重新登录。你的本机词库没有被删除。');};
     async function request(path,options={},token=session?.access_token){
       if(!configured())throw new Error('请先保存 Supabase 项目地址和匿名密钥。');
       if(typeof fetcher!=='function')throw new Error('当前环境不支持联网同步。');
-      let response;try{response=await fetcher(config.url+path,{...options,headers:{...headers(config,token,options.headers||{}),...(options.headers||{})}});}
-      catch(error){throw new Error('无法连接词间同步服务，请检查网络后重试。');}
+      let response;try{response=await fetcher(config.url+path,{cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(30000),...options,headers:{...headers(config,token,options.headers||{}),...(options.headers||{})}});}
+      catch(error){throw new Error(error.name==='TimeoutError'?'同步请求超时，本机数据已保留。':'无法连接词间同步服务，请检查网络后重试。');}
       const text=await response.text();let data=null;try{data=text?JSON.parse(text):null;}catch{data=text;}
       if(!response.ok){let message=data?.msg||data?.message||data?.error_description||`请求失败（${response.status}）`;
         if(/invalid login credentials/i.test(message))message='账户名或密码不正确；首次使用请先创建词间账号。';
@@ -90,95 +98,175 @@
       const expires=Number(session.expires_at||0)*1000;
       if(expires>Date.now()+60000)return true;
       if(!session.refresh_token){logout();return false;}
-      try{const data=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:session.refresh_token})},config.anonKey);session={...data,user:data.user||session.user};write(SESSION_KEY,session);return true;}
-      catch(error){if([400,401].includes(error.status)){clearExpiredSession();throw new Error('登录已过期，请重新登录。');}throw error;}
+      // 多个读取并行启动时只刷新一次，迟到的响应不得恢复已退出账号。
+      if(refreshing)return refreshing;
+      const generation=epoch;
+      const job=(async()=>{
+        try{
+          const data=await request('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:session.refresh_token})},config.anonKey);
+          checkSession(generation);
+          if(!data?.access_token||(data.user&&data.user.id!==session.user.id))throw new Error('登录状态异常，请重新登录。');
+          session={...data,user:data.user||session.user};write(SESSION_KEY,session);return true;
+        }catch(error){
+          if(generation===epoch&&[400,401].includes(error.status)){clearExpiredSession();throw new Error('登录已过期，请重新登录。');}
+          throw error;
+        }
+      })();
+      refreshing=job;
+      try{return await job}finally{if(refreshing===job)refreshing=null}
     }
     async function heartbeat(){
+      const generation=epoch;
       if(!await refreshIfNeeded())return false;
-      // 每次启动仅请求当前用户；既校验登录也产生一次轻量有效访问。
-      let user;try{user=await request('/auth/v1/user',{method:'GET'});}catch(error){if(error.status===401){clearExpiredSession();throw new Error('登录已过期，请重新登录。');}throw error;}
+      checkSession(generation);
+      let user;
+      try{user=await request('/auth/v1/user',{method:'GET'})}
+      catch(error){if(generation===epoch&&error.status===401){clearExpiredSession();throw new Error('登录已过期，请重新登录。');}throw error}
+      checkSession(generation);
+      if(user?.id!==session.user.id)throw new Error('账号状态不一致，请重新登录。');
       session.user=user;write(SESSION_KEY,session);meta.lastSeenAt=Date.now();persist();return true;
     }
     async function projectHeartbeat(){
       // 未登录也做一次受 RLS 保护的空查询；不会读取任何用户资料。
-      await request(`/rest/v1/${TABLE}?select=user_id&limit=1`,{method:'GET'},config.anonKey);
+      await request(`/rest/v1/${TABLE}?select=user_id&limit=0`,{method:'GET'},config.anonKey);
       meta.lastSeenAt=Date.now();persist();return true;
     }
-    async function readRemote(){
+    async function readRemote(versionOnly=false){
       const uid=encodeURIComponent(session.user.id);
-      const rows=await request(`/rest/v1/${TABLE}?select=revision,state,tombstones,updated_at&user_id=eq.${uid}`,{method:'GET'});
-      if(!Array.isArray(rows)||!rows.length)return null;
-      const row=rows[0];return {revision:String(row.revision||''),updatedAt:Date.parse(row.updated_at)||0,tombstones:row.tombstones&&typeof row.tombstones==='object'?row.tombstones:{},state:C.validateBackup(row.state)};
+      const fields=versionOnly?'revision':'revision,state,tombstones,updated_at';
+      const rows=await request('/rest/v1/'+TABLE+'?select='+fields+'&user_id=eq.'+uid,{method:'GET'});
+      // 格式错误不能当作「新账号」，否则可能把空词库写回服务器。
+      if(!Array.isArray(rows)||rows.length>1)throw new Error('云端同步响应异常，已停止写入。');
+      if(!rows.length)return null;
+      const row=rows[0];
+      if(!row||typeof row.revision!=='string'||!row.revision)throw new Error('云端版本信息不完整，已停止写入。');
+      if(versionOnly)return {revision:row.revision};
+      return {revision:row.revision,tombstones:row.tombstones&&typeof row.tombstones==='object'?row.tombstones:{},state:C.validateBackup(row.state)};
     }
-    async function push(value){
-      const revision=`${meta.deviceId}-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
-      const body={user_id:session.user.id,revision,state:value,tombstones:meta.tombstones,updated_at:new Date().toISOString()};
-      const rows=await request(`/rest/v1/${TABLE}?on_conflict=user_id`,{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify(body)});
-      meta.lastRevision=String(rows?.[0]?.revision||revision);meta.dirty=false;meta.lastError='';persist();state.lastSyncAt=Date.now();return value;
+    // 由数据库在同一条 UPDATE 内比较旧版本并写入。首次创建依靠 user_id 唯一约束。
+    // 不允许退回到无条件 upsert。更新没有命中记录时必须重新读取再合并。
+    async function push(value,previous,tombstones){
+      const revision=C.uid(),uid=session.user.id;
+      const params=new URLSearchParams({select:'revision'});
+      const body={revision,state:value,tombstones,updated_at:new Date().toISOString()};
+      if(previous){
+        params.set('user_id','eq.'+uid);params.set('revision','eq.'+previous);
+      }else body.user_id=uid;
+      let rows;
+      try{
+        rows=await request('/rest/v1/'+TABLE+'?'+params,{method:previous?'PATCH':'POST',
+          headers:{Prefer:'return=representation'},body:JSON.stringify(body)});
+      }catch(err){if(!previous&&err.status===409)return null;throw err}
+      if(previous&&Array.isArray(rows)&&!rows.length)return null;
+      if(!Array.isArray(rows)||rows.length!==1||rows[0]?.revision!==revision)throw new Error('服务未确认写入，本机数据已保留，请重新同步。');
+      return revision;
     }
+    function accepted(value,revision,tombstones,message,phase='已同步'){
+      clearTimeout(timer);latest=null;setBaseline(value);
+      meta.tombstones=tombstones;meta.lastRevision=revision;meta.dirty=false;meta.lastError='';
+      persist();state.lastSyncAt=Date.now();emit(phase,message);return true;
+    }
+    const conflictMessage='另一台设备正在更新，请稍后再同步。本机数据已保留。';
     async function sync(localState,{manual=false}={}){
-      // 自动同步尚未结束时，手动点击应等待同一任务，而不是误报“同步失败”。
       if(syncing)return syncing;
       if(busy){emit('同步中','正在完成另一个同步操作，请稍后查看结果。');return false;}
       if(!configured()){emit('未配置','尚未填写 Supabase 项目资料。');return false;}
       if(!sessionValid()){emit('等待登录','请先登录同步账号。');return false;}
-      syncing=(async()=>{busy=true;emit('同步中','正在核对本机和云端数据…');
-      try{
-        await heartbeat();
-        const remote=await readRemote();
-        if(!remote){await push(localState);setBaseline(localState);emit('已同步','已将本机词库建立为云端首份备份。');return true;}
-        if(remote.revision===meta.lastRevision&&!manual){
-          if(meta.dirty)await push(localState);
-          setBaseline(localState);
-          emit('已同步','本机与云端一致。');return true;
-        }
-        const combinedTombstones={...remote.tombstones,...meta.tombstones};
-        for(const [key,time] of Object.entries(remote.tombstones||{}))combinedTombstones[key]=Math.max(Number(time)||0,Number(meta.tombstones[key])||0);
-        meta.tombstones=combinedTombstones;
-        // 第一次在一台已有本地数据的设备登录时必须合并，不能静默用云端覆盖。
-        const hasLocal=localState.words.length>0||localState.logs.length>0;
-        if(!meta.dirty&&!hasLocal){
-          onRemoteState?.(remote.state);meta.lastRevision=remote.revision;persist();setBaseline(remote.state);emit('已同步','已获取另一台设备的新数据。');return true;
-        }
-        if(!meta.dirty&&meta.lastRevision&&remote.revision!==meta.lastRevision){
-          onRemoteState?.(remote.state);meta.lastRevision=remote.revision;persist();setBaseline(remote.state);emit('已同步','已获取另一台设备的新数据。');return true;
-        }
-        const combined=merge(localState,remote.state,combinedTombstones);
-        onRemoteState?.(combined);
-        await push(combined);
-        setBaseline(combined);
-        emit('已同步','两台设备的新增词条和练习记录已合并。');return true;
-      }catch(error){meta.lastError=String(error.message||error);persist();emit(sessionValid()?'同步暂不可用':'等待登录',meta.lastError);return false;}
-      finally{busy=false;syncing=null;}
+      const generation=epoch;
+      syncing=(async()=>{
+        busy=true;emit('同步中','正在核对本机和云端数据…');
+        try{
+          await heartbeat();checkSession(generation);
+          for(let attempt=0;attempt<3;attempt++){
+            const version=changes,local=latest||localState;
+            const fast=!manual&&!!meta.lastRevision&&!attempt;
+            let remote=await readRemote(fast);
+            checkSession(generation);
+            if(version!==changes)continue;
+            const same=remote&&remote.revision===meta.lastRevision;
+            if(fast&&remote&&!same){
+              remote=await readRemote();checkSession(generation);
+              if(version!==changes)continue;
+            }
+            if(same&&!manual&&!meta.dirty)return accepted(local,remote.revision,meta.tombstones,'本机与云端一致。');
+            let next=local,tombstones=meta.tombstones,apply=false;
+            if(remote&&(!same||manual)){
+              tombstones={...meta.tombstones};
+              for(const [key,time] of Object.entries(remote.tombstones))tombstones[key]=Math.max(Number(time)||0,Number(tombstones[key])||0);
+              if(!meta.dirty&&(!local.words.length&&!local.logs.length||meta.lastRevision&&!same)){
+                onRemoteState?.(remote.state);
+                return accepted(remote.state,remote.revision,tombstones,'已获取另一台设备的新数据。');
+              }
+              next=merge(local,remote.state,tombstones);apply=true;
+            }
+            const revision=await push(next,remote?.revision,tombstones);
+            checkSession(generation);
+            if(!revision||version!==changes)continue;
+            // 确认数据库已保存并且本机没有继续答题之后才应用合并结果。
+            if(apply)onRemoteState?.(next);
+            return accepted(next,revision,tombstones,!remote?'已建立云端首份备份。':apply?'词条和练习记录已合并。':'本机修改已同步。');
+          }
+          throw new Error(conflictMessage);
+        }catch(error){
+          if(generation===epoch){
+            meta.lastError=String(error.message||error);persist();emit('同步暂不可用',meta.lastError);
+          }
+          return false;
+        }finally{busy=false;syncing=null}
       })();return syncing;
     }
-    // 明确的单向操作只在用户主动点击时使用。日常自动同步仍采用 sync() 安全合并。
+    // 用户明确选择单向覆盖时也要检查操作期间有无新变更。冲突时不能擅自改作双向合并。
     async function uploadLocal(localState){
       if(busy)throw new Error('同步正在进行，请稍后再试。');
       if(!configured()||!sessionValid())throw new Error('请先登录同步账号。');
+      const generation=epoch,version=changes;
       busy=true;emit('上传中','正在用本机数据更新云端副本…');
-      try{const value=C.validateBackup(localState);await heartbeat();await push(value);setBaseline(value);emit('已上传','云端已更新为本机当前数据。');return true;}
-      catch(error){meta.lastError=String(error.message||error);persist();emit('上传失败',meta.lastError);throw error;}
-      finally{busy=false;}
+      try{
+        const value=C.validateBackup(localState);
+        await heartbeat();checkSession(generation);
+        const remote=await readRemote(true);checkSession(generation);
+        if(version!==changes)throw new Error('本机数据有更新，请重新上传。');
+        const revision=await push(value,remote?.revision,meta.tombstones);
+        checkSession(generation);
+        if(!revision)throw new Error(conflictMessage);
+        if(version!==changes)throw new Error('本机又有新进度，请再同步一次。');
+        return accepted(value,revision,meta.tombstones,'云端已更新为本机当前数据。','已上传');
+      }catch(error){if(generation===epoch){meta.lastError=String(error.message||error);persist();emit('上传失败',meta.lastError)}throw error}
+      finally{busy=false}
     }
     async function downloadRemote(saveLocal){
       if(busy)throw new Error('同步正在进行，请稍后再试。');
       if(!configured()||!sessionValid())throw new Error('请先登录同步账号。');
+      const generation=epoch,version=changes;
       busy=true;emit('下载中','正在读取云端数据…');
-      try{await heartbeat();const remote=await readRemote();if(!remote)throw new Error('云端还没有可下载的数据。');saveLocal?.(remote.state);meta.lastRevision=remote.revision;meta.dirty=false;meta.lastError='';meta.tombstones={...remote.tombstones};persist();setBaseline(remote.state);state.lastSyncAt=Date.now();emit('已下载','已取得云端数据，等待本机保存。');return remote.state;}
-      catch(error){meta.lastError=String(error.message||error);persist();emit('下载失败',meta.lastError);throw error;}
-      finally{busy=false;}
+      try{
+        await heartbeat();checkSession(generation);
+        const remote=await readRemote();checkSession(generation);
+        if(!remote)throw new Error('云端还没有可下载的数据。');
+        if(version!==changes)throw new Error('本机有新进度，已取消覆盖，请先双向合并。');
+        saveLocal?.(remote.state);
+        accepted(remote.state,remote.revision,remote.tombstones,'已取得云端数据。','已下载');return remote.state;
+      }catch(error){if(generation===epoch){meta.lastError=String(error.message||error);persist();emit('下载失败',meta.lastError)}throw error}
+      finally{busy=false}
     }
     function markLocalChange(localState){
+      changes++;latest=localState;
       const now=Date.now(),nextWords=new Map(localState.words.map(word=>[C.key(word.word),word]));
       for(const [key,word] of lastLocalWords)if(!nextWords.has(key))meta.tombstones[key]=Math.max(Number(meta.tombstones[key])||0,now,Number(word.updatedAt||0)+1);
       for(const [key,word] of nextWords)if(Number(word.updatedAt||word.createdAt||0)>Number(meta.tombstones[key]||0))delete meta.tombstones[key];
       lastLocalWords=nextWords;meta.dirty=true;meta.localChangedAt=now;persist();
       if(!configured()||!sessionValid())return;
-      clearTimeout(timer);timer=setTimeout(()=>sync(localState),1200);
+      clearTimeout(timer);
+      const generation=epoch;
+      const run=()=>{
+        if(generation!==epoch||!meta.dirty||!latest)return;
+        if(busy){timer=setTimeout(run,1200);return}
+        void sync(latest);
+      };
+      timer=setTimeout(run,1200);
     }
     async function start(getState){
-      const local=getState();setBaseline(local);
+      const local=getState();latest=local;setBaseline(local);
       if(!configured()){emit('未配置','跨设备同步尚未启用。');return false;}
       if(!sessionValid()){
         try{await projectHeartbeat();emit('等待登录','同步服务已连接，请登录后同步个人数据。');}
@@ -198,7 +286,7 @@
     }
     function saveConfig(input){
       const anonKey=String(input?.anonKey||'').trim();if(anonKey.length<20)throw new Error('匿名密钥格式不正确。请使用项目的 anon / publishable key。');
-      clearSharedPages();config={url:cleanUrl(input?.url),anonKey};session=null;meta={...emptyMeta(),deviceId:meta.deviceId,tombstones:meta.tombstones||{}};write(CONFIG_KEY,config);write(SESSION_KEY,null);persist();emit('等待登录','项目资料已保存，请注册或登录。');
+      invalidate();config={url:cleanUrl(input?.url),anonKey};session=null;meta={...emptyMeta(),deviceId:meta.deviceId,tombstones:meta.tombstones||{}};write(CONFIG_KEY,config);write(SESSION_KEY,null);persist();emit('等待登录','项目资料已保存，请注册或登录。');
     }
     async function signUp(account,password){
       if(!String(password||''))throw new Error('请输入密码。');
@@ -206,7 +294,7 @@
       emit('注册中','正在创建同步账号…');
       const data=await request('/auth/v1/signup',{method:'POST',body:JSON.stringify({email,password})},config.anonKey);
       meta.account=String(account).trim().toLowerCase();persist();
-      if(data.access_token){clearSharedPages();session=data;write(SESSION_KEY,session);emit('已登录','账户已创建，可开始同步。');return true;}
+      if(data.access_token){invalidate();session=data;write(SESSION_KEY,session);emit('已登录','账户已创建，可开始同步。');return true;}
       emit('等待管理员设置','请在 Supabase 项目中关闭“Confirm email”后重试注册。');return false;
     }
     async function signIn(account,password){
@@ -214,7 +302,7 @@
       const email=accountEmail(account);
       emit('登录中','正在验证同步账号…');
       const data=await request('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})},config.anonKey);
-      clearSharedPages();session=data;meta.account=String(account).trim().toLowerCase();write(SESSION_KEY,session);persist();emit('已登录','账号已连接。');return true;
+      invalidate();session=data;meta.account=String(account).trim().toLowerCase();write(SESSION_KEY,session);persist();emit('已登录','账号已连接。');return true;
     }
     async function changePassword(password){
       if(!sessionValid())throw new Error('请先登录同步账号。');
@@ -223,18 +311,18 @@
       emit('已同步','密码已更新。');return true;
     }
     function logout({clearProject=false}={}){
-      const token=session?.access_token;clearSharedPages();session=null;write(SESSION_KEY,null);
+      const token=session?.access_token;invalidate();session=null;write(SESSION_KEY,null);
       // 本机立即退出；有网络时同时请求服务端撤销当前会话，失败也不恢复本机登录。
       if(token&&configured()&&typeof fetcher==='function')fetcher(config.url+'/auth/v1/logout',{method:'POST',headers:headers(config,token)}).catch(()=>{});
       if(clearProject){config=null;write(CONFIG_KEY,null);}meta={...emptyMeta(),deviceId:meta.deviceId,tombstones:meta.tombstones||{}};persist();emit(clearProject?'未配置':'等待登录',clearProject?'已移除项目资料。':'已退出同步账号。');
     }
     const OUTBOX='cijian-generated-vocabulary-v1';let vocabJob=null,vocabMessage='生成记录先保存在本机，登录后归集。';
     const generatedFields=['meaning','pos','phonetic','definition','example','exampleTranslation','family','collocations','synonyms','morphologyPrompt','morphologyAnswer','synonymPrompt','synonymAnswer','transferPrompt','transferAnswer'];
-    const vocabularyStatus=()=>({message:vocabMessage,pending:read(OUTBOX,[]).length,signedIn:sessionValid()});
+    const vocabularyStatus=()=>({message:vocabMessage,pending:read(OUTBOX,[]).filter(item=>!item.owner||item.owner===session?.user?.id).length,signedIn:sessionValid()});
     function queueGenerated(input,rows){
       const senses=rows.slice(0,4).map(row=>Object.fromEntries(generatedFields.filter(name=>typeof row[name]==='string').map(name=>[name,row[name]])));
       if(!input.word||!senses.length)return false;
-      const item={word:C.key(input.word),senses,privateOnly:Boolean(input.context),owner:session?.user?.id||null};
+      const item={word:C.key(input.word),senses,privateOnly:Boolean(input.context||input.meaning),owner:session?.user?.id||null};
       const queue=read(OUTBOX,[]),identity=JSON.stringify(item);
       if(!queue.some(existing=>JSON.stringify(existing)===identity))queue.push(item);
       if(!write(OUTBOX,queue)){vocabMessage='生成内容仍在 AI 缓存中，但待上传队列保存失败。';return false;}
@@ -245,29 +333,74 @@
       return [...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,'0')).join('');
     }
     function vocabularyError(error){return /schema cache|does not exist|could not find.*table/i.test(error.message)?'共享词库尚未开通，需要在 Supabase 执行 supabase-vocabulary.sql。':error.message;}
+    // 仅发送当前账号的队列。私有记录全部保存，只有通用候选可以进入共享表。
+    async function saveGenerated(batch,uid,generation){
+      const personal=[],shared=new Map();
+      for(const item of batch){
+        const id=await hash(JSON.stringify([item.word,item.senses]));
+        personal.push({generation_id:id,user_id:uid,word:item.word,senses:item.senses});
+        if(item.privateOnly!==false)continue;
+        for(const sense of item.senses){
+          const entry_id=await hash(JSON.stringify([item.word,sense]));
+          shared.set(entry_id,{entry_id,word:item.word,content:sense,created_by:uid,quality:'ai_candidate'});
+        }
+      }
+      const send=async(path,items)=>{
+        checkSession(generation);
+        await request('/rest/v1/'+path,{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify(items)});
+        checkSession(generation);
+      };
+      // 两张表都确认后再移出队列。断网重发由两表的唯一约束去重。
+      await send('generated_vocab_private?on_conflict=user_id,generation_id',personal);
+      if(shared.size){
+        await send('shared_vocabulary?on_conflict=entry_id',[...shared.values()]);
+        clearSharedPages();
+      }
+      const saved=new Set(batch.map(item=>JSON.stringify(item)));
+      const remaining=read(OUTBOX,[]).filter(entry=>!saved.has(JSON.stringify(entry)));
+      if(!write(OUTBOX,remaining))throw new Error('云端已收到生成记录，本机队列未能更新，重试会自动去重。');
+    }
     async function flushGenerated(){
-      if(vocabJob)return vocabJob;
+      if(vocabJob?.generation===epoch)return vocabJob.task;
       if(!configured()||!sessionValid())return false;
-      vocabJob=(async()=>{
+      const generation=epoch,uid=session.user.id;
+      const task=(async()=>{
         try{
-          await refreshIfNeeded();const uid=session.user.id;
-          while(session?.user?.id===uid){
-            const item=read(OUTBOX,[]).find(entry=>!entry.owner||entry.owner===uid);if(!item)break;
-            const generation=await hash(JSON.stringify([item.word,item.senses]));
-            await request('/rest/v1/generated_vocab_private?on_conflict=user_id,generation_id',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify({generation_id:generation,user_id:uid,word:item.word,senses:item.senses})});
-            if(!item.privateOnly){
-              const entries=[];
-              for(const sense of item.senses)entries.push({entry_id:await hash(JSON.stringify([item.word,sense])),word:item.word,content:sense,created_by:uid,quality:'ai_candidate'});
-              await request('/rest/v1/shared_vocabulary?on_conflict=entry_id',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify(entries)});
-              clearSharedPages();
-            }
-            const identity=JSON.stringify(item),queue=read(OUTBOX,[]).filter(entry=>JSON.stringify(entry)!==identity);
-            if(!write(OUTBOX,queue))throw new Error('云端已收到生成记录，本机待上传队列未能更新；重试会自动去重。');
+          if(!await refreshIfNeeded())return false;
+          checkSession(generation);
+          // 在首个网络写入之前绑定未登录时生成的记录，避免失败后由另一账号重发。
+          const queue=read(OUTBOX,[]);
+          if(queue.some(q=>!q.owner)){
+            for(const item of queue)if(!item.owner)item.owner=uid;
+            if(!write(OUTBOX,queue))throw new Error('待上传队列无法保存，本次未发送。');
           }
-          vocabMessage='当前账号生成记录归集完成。';return true;
-        }catch(error){vocabMessage=vocabularyError(error);return false;}
-        finally{vocabJob=null;onStatus?.({...state});}
-      })();return vocabJob;
+          const held=new Set();
+          for(;;){
+            checkSession(generation);
+            const batch=read(OUTBOX,[]).filter(entry=>entry.owner===uid&&!held.has(JSON.stringify(entry))).slice(0,10);
+            if(!batch.length)break;
+            try{await saveGenerated(batch,uid,generation)}
+            catch(error){
+              // 单项格式或大小异常时拆分，防止一条记录阻塞整批。网络、限流等错误立即停止。
+              if(![400,413,422].includes(error.status))throw error;
+              for(const item of batch){
+                try{await saveGenerated([item],uid,generation)}
+                catch(err){
+                  if(![400,413,422].includes(err.status))throw err;
+                  held.add(JSON.stringify(item));
+                }
+              }
+            }
+          }
+          vocabMessage=held.size?'有 '+held.size+' 条生成记录格式或大小异常，已保留待重试。':'当前账号生成记录归集完成。';
+          return !held.size;
+        }catch(error){if(generation===epoch)vocabMessage=vocabularyError(error);return false}
+        finally{
+          if(vocabJob?.generation===generation)vocabJob=null;
+          if(generation===epoch)onStatus?.({...state});
+        }
+      })();
+      vocabJob={task,generation};return task;
     }
     async function vocabularyPage(term='',offset=0,{force=false}={}){
       const account=session?.user?.id;
