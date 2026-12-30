@@ -544,31 +544,48 @@
       if(confirm(`删除「${selected.word}」及其复习安排？此操作无法撤销，建议先导出备份。`))safe(()=>{commit({...state,words:state.words.filter(w=>w.id!==selected.id),logs:state.logs.filter(l=>l.wordId!==selected.id)});renderLibrary();notice('已删除词条及其复习安排。');});
     };}
   }
-  async function renderSharedLibrary(term='',offset=0){
-    $('#view').innerHTML=heading('SHARED VOCABULARY','共享总词库','AI 生成候选，加入个人词库前可查看内容。')+'<div class="actions"><button class="button" id="back-personal">返回个人词库</button><button class="button" id="retry-vocabulary-upload">补传本机生成记录</button></div><form id="shared-search" class="library-compact-bar"><label>搜索英文<input name="term" maxlength="120"></label><label>加入子词库<input name="collection" maxlength="100" placeholder="默认词库"></label><button class="button" type="submit">查询</button></form><p id="shared-status" role="status"></p><div id="shared-results"></div><div class="actions" id="shared-pages"></div>';
+  function renderSharedLibrary(){
+    $('#view').innerHTML=heading('SHARED VOCABULARY','共享总词库','AI 生成候选，加入个人词库前可查看内容。')+'<div class="actions"><button class="button" id="back-personal">返回个人词库</button><button class="button" id="refresh-shared">刷新本页</button><button class="button" id="retry-vocabulary-upload">补传本机生成记录</button></div><form id="shared-search" class="library-compact-bar"><label>搜索英文<input name="term" maxlength="120"></label><label>加入子词库<input name="collection" maxlength="100" placeholder="默认词库"></label><button class="button" type="submit">查询</button></form><p id="shared-status" role="status"></p><div id="shared-results"></div><div class="actions" id="shared-pages"></div>';
     const form=$('#shared-search'),status=$('#shared-status'),results=$('#shared-results'),pages=$('#shared-pages');
-    form.elements.term.value=term;
+    let currentTerm='',currentOffset=0,visit=0;
+    const refresh=$('#refresh-shared');
+    refresh.onclick=()=>loadPage(currentTerm,currentOffset,true);
     $('#back-personal').onclick=()=>renderLibrary();
     $('#retry-vocabulary-upload').onclick=async()=>{try{const count=contentEditor.backfillGenerated();status.textContent='已整理 '+count+' 条本机生成记录，正在补传…';await cloudSync.flushGenerated();if(status.isConnected)status.textContent=cloudSync.vocabularyStatus().message;}catch(error){status.textContent=error.message;}};
-    form.onsubmit=event=>{event.preventDefault();renderSharedLibrary(form.elements.term.value,0);};
-    status.textContent='正在读取共享词库…';
-    try{
-      const rows=await cloudSync.searchVocabulary(term,offset);if(!results.isConnected)return;
-      status.textContent=rows.length?'AI 候选资料，尚非人工审定词典。':'当前查询暂无共享词条。';
-      for(const row of rows){
-        const article=document.createElement('article');article.className='word-detail';
-        const title=document.createElement('h3'),meaning=document.createElement('p'),details=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('p'),add=document.createElement('button');
-        title.textContent=row.word;meaning.textContent=[row.content?.pos,row.content?.meaning].filter(Boolean).join(' · ');summary.textContent='查看学习资料';body.textContent=[row.content?.definition,row.content?.example,row.content?.exampleTranslation,row.content?.synonyms].filter(Boolean).join('\n');details.append(summary,body);
-        add.type='button';add.className='button';add.textContent=state.words.some(word=>C.key(word.word)===C.key(row.word))?'已在个人词库':'加入个人子词库';add.disabled=add.textContent==='已在个人词库';
-        add.onclick=()=>safe(()=>{
-          if(state.words.some(word=>C.key(word.word)===C.key(row.word)))return notice('该词已经在个人词库中。');
-          const word=C.normalizeWord({...window.VocabContentKit.fields(row.content),word:row.word,collection:form.elements.collection.value.trim(),source:'共享总词库 · AI候选'});
-          commit({...state,words:[...state.words,word]});add.disabled=true;add.textContent='已加入个人词库';notice('词条已加入，学习进度从新词开始。');
-        });
-        article.append(title,meaning,details,add);results.append(article);
-      }
-      for(const [label,next,disabled] of [['上一页',Math.max(0,offset-40),offset===0],['下一页',offset+40,rows.length<40]]){const button=document.createElement('button');button.className='button';button.textContent=label;button.disabled=disabled;button.onclick=()=>renderSharedLibrary(term,next);pages.append(button);}
-    }catch(error){if(status.isConnected)status.textContent=error.message;}
+    form.onsubmit=event=>{event.preventDefault();loadPage(form.elements.term.value.trim(),0);};
+    async function loadPage(term,offset,force=false){
+      const turn=++visit;refresh.disabled=true;
+      const samePage=term===currentTerm&&offset===currentOffset;
+      status.textContent='正在读取共享词库…';
+      try{
+        const {rows,more}=await cloudSync.vocabularyPage(term,offset,{force});
+        if(turn!==visit||!results.isConnected)return;
+        const open=new Set(samePage?[...results.querySelectorAll('details[open]')].map(d=>d.dataset.entry):[]);
+        currentTerm=term;currentOffset=offset;
+        results.replaceChildren();pages.replaceChildren();
+        status.textContent=rows.length?'AI 候选资料，尚非人工审定词典。':'当前查询暂无共享词条。';
+        for(const row of rows){
+          const article=document.createElement('article');article.className='word-detail';
+          const title=document.createElement('h3'),meaning=document.createElement('p'),details=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('p'),add=document.createElement('button');
+          details.dataset.entry=row.entry_id;details.open=open.has(row.entry_id);
+          title.textContent=row.word;meaning.textContent=[row.content?.pos,row.content?.meaning].filter(Boolean).join(' · ');summary.textContent='查看学习资料';body.textContent=[row.content?.definition,row.content?.example,row.content?.exampleTranslation,row.content?.synonyms].filter(Boolean).join('\n');details.append(summary,body);
+          add.type='button';add.className='button';add.textContent=state.words.some(word=>C.key(word.word)===C.key(row.word))?'已在个人词库':'加入个人子词库';add.disabled=add.textContent==='已在个人词库';
+          add.onclick=()=>safe(()=>{
+            if(state.words.some(word=>C.key(word.word)===C.key(row.word)))return notice('该词已经在个人词库中。');
+            const word=C.normalizeWord({...window.VocabContentKit.fields(row.content),word:row.word,collection:form.elements.collection.value.trim(),source:'共享总词库 · AI候选'});
+            commit({...state,words:[...state.words,word]});add.disabled=true;add.textContent='已加入个人词库';notice('词条已加入，学习进度从新词开始。');
+          });
+          article.append(title,meaning,details,add);results.append(article);
+        }
+        for(const [label,next,disabled] of [['上一页',Math.max(0,offset-40),offset===0],['下一页',offset+40,!more]]){const button=document.createElement('button');button.className='button';button.textContent=label;button.disabled=disabled;button.onclick=()=>loadPage(term,next);pages.append(button);}
+        const position=document.createElement('span');position.textContent='第 '+(1+offset/40)+' 页';
+        pages.insertBefore(position,pages.lastElementChild);
+        if(!samePage)form.scrollIntoView({block:'start'});
+      }catch(error){
+        if(turn===visit&&status.isConnected)status.textContent=error.message+(results.children.length?' 仍显示上次查询结果。':'');
+      }finally{if(turn===visit)refresh.disabled=false}
+    }
+    loadPage('',0);
   }
   function deleteWords(ids){
     const unique=[...new Set(ids)].filter(id=>wordById(id));if(!unique.length)return;
