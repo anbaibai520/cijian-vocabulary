@@ -1,4 +1,5 @@
 // D1 试用服务。部署者通过 D1 控制台发放权限，客户端没有管理接口。
+import {library} from './library.mjs';
 import proxy from '../ai-proxy.cjs';
 import kit from '../content-kit.js';
 
@@ -32,6 +33,7 @@ async function handle(req,env){
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,
     'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'}});
   const path=new URL(req.url).pathname;
+  if(path==='/library'&&req.method==='GET')return library(req,{DB:env.DB,LIBRARY_URL:env.LIBRARY_URL,LIBRARY_PUBLISHABLE:env.LIBRARY_PUBLISHABLE},reply);
   if(path==='/health'&&req.method==='GET'){
     const p=await env.DB.prepare('SELECT enabled FROM policy WHERE id=1').first();
     return reply({ready:!!p,aiEnabled:!!(p?.enabled&&env.DEEPSEEK_KEY)});

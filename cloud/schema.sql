@@ -29,3 +29,7 @@ CREATE VIEW IF NOT EXISTS daily_usage AS
   SELECT day,label,feature,count(*) AS attempts,sum(state='ok') AS completed,
          sum(input_tokens) AS input_tokens,sum(output_tokens) AS output_tokens
   FROM calls JOIN seats ON seats.id=calls.seat GROUP BY day,label,feature;
+
+CREATE TABLE IF NOT EXISTS shared_entries (
+  entry_id TEXT PRIMARY KEY, word TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL
+);

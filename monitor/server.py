@@ -18,6 +18,7 @@ SERVICES=[
  ('sync','学习进度同步','Supabase REST','/rest/v1/learning_states?select=user_id,revision,state,tombstones,updated_at&limit=0'),
  ('shared','共享词库','Supabase REST','/rest/v1/cijian_vocab_health?select=service,ready&service=eq.shared_vocabulary'),
  ('personal','个人生成词库','Supabase REST','/rest/v1/cijian_vocab_health?select=service,ready&service=eq.generated_vocab_private'),
+ ('replica','共享库访问控制','Cloudflare Workers','/library'),
  ('worker','AI 服务与 D1','Cloudflare Workers','/health')]
 class NoRedirect(http.HTTPRedirectHandler):
     def redirect_request(self,*args):return None
@@ -43,7 +44,7 @@ def probe(item,settings):
     key,_,_,path=item
     url,anon,worker=settings
     headers={'User-Agent':'Cijian-Local-Monitor/1.0','Cache-Control':'no-cache'}
-    if key=='worker':
+    if key in ('worker','replica'):
         if not worker:return ('pending',None,None,'尚未配置 Worker 地址')
         target=worker+path
     elif key=='web':target=path
@@ -61,6 +62,9 @@ def probe(item,settings):
             if key=='web':
                 ok='词间' in data.decode('utf-8','ignore') and b'app.js' in data
                 detail='首页内容校验通过' if ok else '返回的内容不是词间首页'
+            elif key=='replica':
+                ok=False
+                detail='共享库未按预期拒绝匿名请求'
             elif key=='worker':
                 obj=json.loads(data)
                 ok=obj.get('ready') is True
@@ -77,7 +81,11 @@ def probe(item,settings):
                 detail='同步字段检查通过，未读取用户记录' if ok else '接口响应格式异常'
     except HTTPError as exc:
         status=exc.code
-        try:code=json.loads(exc.read(4096)).get('code')
+        try:
+            err=json.loads(exc.read(4096))
+            if key=='replica' and status==401 and err.get('error')=='需要共享库只读凭证':
+                return ('ok',status,round((time.monotonic()-t)*1000),'无凭证访问已拦截，未读取词条')
+            code=err.get('code')
         except Exception:code=''
         ok=False
         detail={'PGRST205':'接口缓存找不到表','42703':'数据表缺少所需字段','42501':'当前访问身份没有权限'}.get(code,{401:'认证未通过',403:'拒绝访问',404:'地址未找到',429:'请求过于频繁',503:'服务暂不可用'}.get(status,'服务返回异常'))

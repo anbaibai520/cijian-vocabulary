@@ -29,11 +29,11 @@
 <section id="people" hidden>
 <div class="row controls-v"><h1>用户分析</h1><div class="controls"><button id="load-people">刷新统计</button><button id="leave-people">退出并清除</button></div></div>
 <div class="metrics" id="numbers"></div>
-<article><div class="row panel"><h2>账号活跃度</h2><input id="filter-people" placeholder="搜索用户名" autocomplete="off" aria-label="搜索用户名"></div>
+<article><div class="row panel"><div class="controls" id="people-switch"><button id="activity-view" aria-pressed="true">活跃度</button><button id="security-view" aria-pressed="false">账号安全</button></div><input id="filter-people" placeholder="搜索用户名" autocomplete="off" aria-label="搜索用户名"></div>
 <p id="people-status" role="status"></p>
-<div class="scroll"><table id="accounts"><thead><tr><th>用户名</th><th>近 7 天活跃</th><th>最近练习</th><th>今日练习</th><th>近 7 天练习</th><th>词库量</th><th>生成记录</th><th>最近同步</th><th></th></tr></thead><tbody id="account-list"></tbody></table></div>
+<div class="scroll"><table id="accounts"><thead><tr id="active-columns"><th>用户名</th><th>近 7 天活跃</th><th>最近练习</th><th>今日练习</th><th>近 7 天练习</th><th>词库量</th><th>生成记录</th><th>最近同步</th><th></th></tr><tr id="security-columns" hidden><th>用户名</th><th>登录限制</th><th>最近登录</th><th>最近改密</th><th>近 30 天改密</th><th>最近重置请求</th><th></th></tr></thead><tbody id="account-list"></tbody></table></div>
 <div class="row panel"><button id="up">上一页</button><small id="upage"></small><button id="down">下一页</button></div></article>
-<p class="dim">以北京时间统计已同步的练习记录。同一天有一次练习即算活跃。未同步的数据以 — 表示。点击用户名可查看注册和登录时间等详情。</p></section>
+<p id="security-note" class="dim" hidden>仅显示认证服务保留的事件。无记录不代表从未改密。重置请求不等于已修改密码。</p><p id="activity-note" class="dim">以北京时间统计已同步的练习记录。同一天有一次练习即算活跃。未同步的数据以 — 表示。点击用户名可查看注册和登录时间等详情。</p></section>
 <section id="reports" hidden>
 <div class="row controls-v"><h1>报错与纠错</h1><div class="controls"><button id="refresh-reports">刷新工单</button><button id="leave-reports">退出并清除</button></div></div>
 <article><div class="row panel"><h2 id="ticket-count">题目反馈</h2><select id="ticket-filter" aria-label="处理状态"><option value="pending">待处理</option><option value="corrected">已给出纠正</option><option value="explained">已解释</option><option value="">全部</option></select></div><p id="report-status" role="status"></p><div id="ticket-list"></div></article>

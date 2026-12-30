@@ -5,7 +5,7 @@
   "compatibility_date": "2025-10-01",
   "workers_dev": true,
   "preview_urls": false,
-  "vars": {"ALLOWED_ORIGIN":"https://anbaibai520.github.io"},
+  "vars": {"LIBRARY_URL":"https://asobgamffdqworpfhuja.supabase.co","LIBRARY_PUBLISHABLE":"sb_publishable_xuLucLgKdIMzAfCZmResCw_b-s37j84","ALLOWED_ORIGIN":"https://anbaibai520.github.io"},
   "triggers": {"crons":["15 19 * * *"]},
   "d1_databases": [
     {"binding": "DB", "database_name":"cijian-pilot", "database_id":"00000000-0000-0000-0000-000000000000"}

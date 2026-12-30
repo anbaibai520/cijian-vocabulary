@@ -11,12 +11,28 @@
   const refreshId={words:'reload-words',people:'load-people',reports:'refresh-reports'};
   // 详情以不可变的共享义项编号为键。避免同一个词展开/收起时反复读取。
   const detailCache=new Map(),inflight=new Map();
+  let security=false,securityMessage='';
+  function chooseSecurity(show){
+    security=show;
+    el('active-columns').hidden=el('activity-note').hidden=show;
+    el('security-columns').hidden=el('security-note').hidden=!show;
+    el('activity-view').setAttribute('aria-pressed',String(!show));
+    el('security-view').setAttribute('aria-pressed',String(show));
+    if(cache.people.updated){
+      text('people-status',show?securityMessage:cache.people.caption);
+      draw('people');
+    }
+  }
+  el('activity-view').onclick=()=>chooseSecurity(false);
+  el('security-view').onclick=()=>chooseSecurity(true);
+  const eventTime=t=>t?stamp(t):'无记录';
   function reset(){
     detailCache.clear();inflight.clear();
     request?.abort();request=null;
     for(const view of Object.keys(ttl)){
       cache[view]=fresh();el(refreshId[view]).disabled=false;
     }
+    securityMessage='';chooseSecurity(false);
     text('index-progress','');el('index-progress').hidden=true;
     el('ticket-filter').disabled=false;el('ticket-filter').value='pending';text('dtitle','');
     for(const id of ['ticket-list','ticket-count','report-status','account-list','word-list','numbers','people-status','word-status','word-count','wpage','upage'])el(id).replaceChildren();
@@ -129,10 +145,17 @@
         const tr=document.createElement('tr'),activity=safe('td','');
         activity.append(safe('span',row.days7==null?'无记录':row.days7+' 天','pill '+(row.days7>=4?'hot':row.days7?'warm':'')));
         tr.tabIndex=0;
-        tr.append(safe('td',row.username),activity,...[stamp(row.last_practice),row.today,row.events7,row.words,row.generated,stamp(row.last_sync),'›'].map(v=>safe('td',v)));
+        const info=row.security;
+        if(security){
+          const cells=info?[info.blocked_until?'限制至 '+stamp(info.blocked_until):'无限制',eventTime(info.last_login),eventTime(info.password_changed_at),
+            info.changes_30d+' 次',eventTime(info.reset_requested_at)]:['未取得',eventTime(row.last_login),'—','—','—'];
+          tr.append(...[row.username,...cells,'›'].map(v=>safe('td',v)));
+        }else tr.append(safe('td',row.username),activity,...[stamp(row.last_practice),row.today,row.events7,row.words,row.generated,stamp(row.last_sync),'›'].map(v=>safe('td',v)));
         tr.onclick=()=>{
           el('dialog').dataset.account='1';text('dtitle',row.username);el('body').replaceChildren();
-          for(const [k,v] of [['注册时间',stamp(row.registered)],['最近登录',stamp(row.last_login)],['最近同步',stamp(row.last_sync)],['最近练习',stamp(row.last_practice)],['近 30 天活跃天数',row.days30],['保留的练习记录',row.events],['近 7 天选择忘记',row.again7]]){
+          for(const [k,v] of [['注册时间',stamp(row.registered)],['最近登录',stamp(row.last_login)],
+            ...(info?[['最近改密',eventTime(info.password_changed_at)],['近 30 天改密',info.changes_30d+' 次'],['最近重置请求',eventTime(info.reset_requested_at)],['登录限制',info.blocked_until?'至 '+stamp(info.blocked_until):'无限制']]:[]),
+            ['最近同步',stamp(row.last_sync)],['最近练习',stamp(row.last_practice)],['近 30 天活跃天数',row.days30],['保留的练习记录',row.events],['近 7 天选择忘记',row.again7]]){
             const p=safe('p','','row');p.append(safe('span',k,'dim'),safe('strong',v));el('body').append(p)
           }
           el('dialog').showModal();
@@ -162,7 +185,9 @@
       const metrics=[['词间账号',rows.length],['今日练习用户',rows.filter(r=>r.today>0).length],['近 7 天活跃用户',rows.filter(r=>r.days7>0).length],['近 30 天活跃用户',rows.filter(r=>r.days30>0).length]];
       el('numbers').replaceChildren();
       for(const [k,v] of metrics){const d=safe('div',k);d.append(safe('strong',v));el('numbers').append(d)}
-      text(status,'更新于 '+date+' · 仅管理员可见');
+      state.caption='更新于 '+date+' · 仅管理员可见';
+      securityMessage=rows.some(r=>!r.security)?'部分账号的安全记录暂未取得，请刷新统计。':state.caption;
+      text(status,security?securityMessage:state.caption);
     }else{
       text('word-count',complete?'共 '+rows.length+' 条 · 更新于 '+date:'已加载 '+rows.length+' 个词');
       text(status,'');el('index-progress').hidden=complete;
@@ -211,6 +236,23 @@
           size=800;
         }
         text(status,'已读取 '+offset+' 条，正在加载剩余内容…');
+      }
+      if(people){
+        // 安全事件只与授权用户列表在内存中按用户名关联。不会写入本机历史。
+        const events=new Map();
+        try{
+          for(let start=0;start<values.length;start+=500){
+            const records=await call('/rest/v1/rpc/cijian_security_stats?order=username.asc&limit=500&offset='+start,signal);
+            if(signal.aborted)return;
+            if(!Array.isArray(records))break;
+            for(const r of records)events.set(r.username,{
+              last_login:r.last_login,password_changed_at:r.password_changed_at,reset_requested_at:r.reset_requested_at,
+              changes_30d:r.changes_30d,blocked_until:r.blocked_until
+            });
+            if(records.length<500)break;
+          }
+        }catch{if(signal.aborted)return}
+        for(const r of values)r.security=events.get(r.username);
       }
       paint(view,values,true);
       state.updated=Date.now();

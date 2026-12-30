@@ -52,3 +52,32 @@ test('共享词库仅保留最近六页，退出再登录必须重新获取',asy
   await sync.vocabularyPage('a');
   assert.equal(calls.length,9);
 });
+
+test('共享库副本只见临时票据，不转发登录令牌，副本异常回退到原库',async()=>{
+  const data=new Map(),store={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
+  const origin='https://cijian-api.cijian-vocabulary.workers.dev',project='https://asobgamffdqworpfhuja.supabase.co';
+  const ticket=crypto.randomUUID();
+  const fallback=[{word:'original'}];
+  let issued=0,attempts=0;
+  const fetch=async(url,options)=>{
+    if(url.startsWith(origin+'/library?')){
+      attempts++;
+      assert.deepEqual(options.headers,{Authorization:'Bearer '+ticket});
+      assert.equal(options.credentials,'omit');
+      if(attempts===2)throw new Error('offline');
+      return Response.json({source:'d1',rows:[{word:'test',content:{meaning:'测试'},entry_id:'a'.repeat(64)}]});
+    }
+    assert.equal(new URL(url).origin,project);
+    if(url.includes('/auth/v1/token'))return Response.json({access_token:'local-demo-session',user:{id:'test'},expires_at:Date.now()/1000+3600});
+    if(url.endsWith('/rpc/cijian_library_ticket')){issued++;return Response.json(ticket)}
+    if(url.includes('/shared_vocabulary?'))return Response.json(fallback);
+    throw Error('unexpected');
+  };
+  const sync=cloud(core,store,fetch,{url:project,anonKey:'public-example'},origin).create({});
+  await sync.signIn('tester','dummy');
+  assert.equal((await sync.searchVocabulary())[0].word,'test');
+  assert.equal((await sync.searchVocabulary('new'))[0].word,'original');
+  assert.equal((await sync.searchVocabulary('more'))[0].word,'original');
+  assert.equal(issued,1);assert.equal(attempts,2);
+  assert.equal(JSON.stringify([...data]).includes(ticket),false);
+});

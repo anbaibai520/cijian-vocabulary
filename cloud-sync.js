@@ -5,10 +5,10 @@
  * 这里仅使用 Supabase 的 anon key 和用户 access token；service_role key 绝不能放进 APK。
  */
 (function(root,factory){
-  const api=factory(root.VocabCore,root.localStorage,root.fetch?.bind(root),root.CijianSupabaseConfig);
+  const api=factory(root.VocabCore,root.localStorage,root.fetch?.bind(root),root.CijianSupabaseConfig,root.CijianWorkerUrl);
   if(typeof module==='object'&&module.exports)module.exports=factory;
   else root.VocabCloudSync=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(C,storage,fetcher,bundledConfig){
+})(typeof globalThis!=='undefined'?globalThis:this,function(C,storage,fetcher,bundledConfig,workerUrl){
   'use strict';
   const CONFIG_KEY='wordspace-supabase-config-v1',SESSION_KEY='wordspace-supabase-session-v1',META_KEY='wordspace-supabase-meta-v1';
   const TABLE='learning_states';
@@ -72,9 +72,10 @@
     function clearSharedPages(){pageVersion++;sharedPages.clear();pageRequests.clear()}
     const sessionValid=()=>Boolean(session?.access_token&&session?.user?.id);
     // 会话纪元隔离退出前的慢请求。设备内的写入序号与云端 revision 分开处理。
+    let libraryPass=null,libraryWait=null,skipMirrorUntil=0;
     let epoch=0,refreshing=null,changes=0,latest=null;
     function invalidate(){
-      epoch++;clearTimeout(timer);refreshing=null;latest=null;clearSharedPages();
+      epoch++;libraryPass=libraryWait=null;skipMirrorUntil=0;clearTimeout(timer);refreshing=null;latest=null;clearSharedPages();
     }
     function checkSession(generation){
       if(generation!==epoch||!sessionValid())throw new Error('登录状态已变化，请重新同步。');
@@ -402,6 +403,35 @@
       })();
       vocabJob={task,generation};return task;
     }
+    // 不转发 Supabase 登录态。只让指定 Worker 在十分钟内读取当前项目的共享词条。
+    async function replicaPage(prefix,offset,generation){
+      if(!builtIn||builtIn.url!=='https://asobgamffdqworpfhuja.supabase.co'||
+        workerUrl!=='https://cijian-api.cijian-vocabulary.workers.dev'||Date.now()<skipMirrorUntil)return null;
+      try{
+        if(!libraryPass||libraryPass.until<Date.now()){
+          const started=Date.now();
+          const pending=libraryWait??=request('/rest/v1/rpc/cijian_library_ticket',{method:'POST',body:'{}',signal:globalThis.AbortSignal?.timeout?.(4500)});
+          let value;
+          try{value=await pending}finally{if(libraryWait===pending)libraryWait=null}
+          checkSession(generation);
+          if(typeof value!=='string'||!(/^[0-9a-f-]{36}$/.test(value)))throw Error();
+          libraryPass={value,until:started+540000};
+        }
+        const response=await fetcher(workerUrl+'/library?'+new URLSearchParams({prefix,offset}),{
+          method:'GET',headers:{Authorization:'Bearer '+libraryPass.value},cache:'no-store',credentials:'omit',
+          redirect:'error',signal:globalThis.AbortSignal?.timeout?.(7500)
+        });
+        if(!response.ok)throw Error();
+        const data=await response.json();
+        if(!['d1','supabase'].includes(data?.source)||!Array.isArray(data.rows)||data.rows.length>41||
+           data.rows.some(r=>!r?.word||!r.content||!r.entry_id))throw Error();
+        return data.rows;
+      }catch{
+        checkSession(generation);
+        libraryPass=null;skipMirrorUntil=Date.now()+60000;
+        return null;
+      }
+    }
     async function vocabularyPage(term='',offset=0,{force=false}={}){
       const account=session?.user?.id;
       if(!account||!await refreshIfNeeded()||session?.user?.id!==account)throw new Error('请先登录词间账号，再浏览共享总词库。');
@@ -419,7 +449,13 @@
       if(query)params.set('word','ilike.'+query+'*');
       const job=(async()=>{
         let rows;
-        try{rows=await request('/rest/v1/shared_vocabulary?'+params,{method:'GET',cache:'no-store'})}
+        const generation=epoch;
+        try{
+          rows=await replicaPage(query,start,generation);
+          checkSession(generation);
+          if(!rows)rows=await request('/rest/v1/shared_vocabulary?'+params,{method:'GET',cache:'no-store'});
+          checkSession(generation);
+        }
         catch(error){throw new Error(vocabularyError(error))}
         if(session?.user?.id!==account)throw new Error('账号已切换，请重新查询。');
         if(!Array.isArray(rows))throw new Error('共享词库暂时不可用，请稍后重试。');

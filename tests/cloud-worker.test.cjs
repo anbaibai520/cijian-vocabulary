@@ -15,6 +15,7 @@ async function setup(t){
   const prepare=(sql,args=[])=>({
     bind:(...values)=>prepare(sql,values),
     first:()=>db.prepare(sql).get(...args),
+    all:()=>({results:db.prepare(sql).all(...args)}),
     run:()=>/^SELECT/.test(sql)?{results:db.prepare(sql).all(...args),meta:{changes:0}}:{meta:db.prepare(sql).run(...args)}
   });
   const DB={prepare,async batch(statements){
@@ -123,4 +124,28 @@ test('网页版关闭、取消、未配置时不上传；试用码仅发到指�
   await assert.rejects(go,/尚未上线/);
   assert.equal(sent,1);
   window.AndroidHost={};assert.equal(editor.isHosted(),false);
+});
+
+test('共享库只用短时凭证，D1 复用经源库授权的义项，不复制账号和私有字段',async t=>{
+  const {send,env,mock,db}=await setup(t);
+  env.LIBRARY_URL='https://example.supabase.co';env.LIBRARY_PUBLISHABLE='public-example';
+  const ticket=crypto.randomUUID();let full=0,deleted=false;
+  mock.mock.mockImplementation(async(url,options)=>{
+    assert.equal(url,env.LIBRARY_URL+'/rest/v1/rpc/cijian_library_read');
+    const body=JSON.parse(options.body);
+    if(body.ticket!==ticket)return Response.json({}, {status:401});
+    if(body.with_content)full++;
+    return Response.json(deleted?[]:[{word:'test',entry_id:'a'.repeat(64),created_at:'2026-01-01',created_by:'omit',content:body.with_content?{meaning:'测试',note:'omit'}:null}]);
+  });
+  assert.equal((await send('/library',a)).status,401);
+  const first=await (await send('/library',ticket)).json();
+  assert.equal(first.copied,1);
+  assert.equal(JSON.stringify(first).includes('omit'),false);
+  assert.equal(JSON.stringify(db.prepare('SELECT * FROM shared_entries').all()).includes('omit'),false);
+  assert.equal((await (await send('/library',ticket)).json()).source,'d1');
+  assert.equal(full,1);
+  assert.equal((await send('/library',crypto.randomUUID())).status,403);
+  assert.equal((await send('/library?offset=-1',ticket)).status,400);
+  deleted=true;
+  assert.deepEqual((await (await send('/library',ticket)).json()).rows,[]);
 });
