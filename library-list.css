@@ -9,7 +9,7 @@
 
 
 @media(max-width:720px){.word-inline-detail{margin:0;padding:15px 14px 17px}.word-item{padding:13px 14px}.word-item strong{font-size:23px}.word-item span{font-size:12px}}
-@media(max-width:720px){.home-study-card{grid-template-columns:1fr!important;grid-template-areas:"summary" "numbers" "controls" "adjust"}.home-study-controls{display:grid;grid-template-columns:1fr;gap:10px}.home-study-controls .practice-controls{grid-template-columns:1fr;margin:0}.home-study-controls .practice-controls .theme-label{grid-template-columns:76px minmax(0,1fr);width:100%;font-size:11px}.home-study-controls .home-start,.home-study-controls .home-next-group{width:100%;min-width:0}.next-group-control{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end}.next-group-control .home-next-group{min-width:0}.choice-grid{grid-template-columns:1fr}.choice-option{min-height:50px}.cloud-heading{align-items:center}.cloud-login,.cloud-config{grid-template-columns:1fr}.cloud-state{flex:0 0 auto}.cloud-settings .actions .button{flex:1}.detail-actions-only{margin-bottom:8px}}
+@media(max-width:720px){.home-study-card{grid-template-columns:1fr!important;grid-template-areas:"summary" "controls" "numbers" "adjust"}.home-study-controls{display:grid;grid-template-columns:1fr;gap:10px}.home-study-controls .practice-controls{grid-template-columns:1fr;margin:0}.home-study-controls .practice-controls .theme-label{grid-template-columns:76px minmax(0,1fr);width:100%;font-size:11px}.home-study-controls .home-start,.home-study-controls .home-next-group{width:100%;min-width:0}.next-group-control{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end}.next-group-control .home-next-group{min-width:0}.choice-grid{grid-template-columns:1fr}.choice-option{min-height:50px}.cloud-heading{align-items:center}.cloud-login,.cloud-config{grid-template-columns:1fr}.cloud-state{flex:0 0 auto}.cloud-settings .actions .button{flex:1}.detail-actions-only{margin-bottom:8px}}
 
 /* 词库是单页清单：页面负责滚动，避免“页面里再套一个滚动框”造成手势断裂。 */
 .library-compact-bar{display:flex;align-items:end;gap:10px;margin:0 0 12px}.library-compact-bar .search-label{flex:1;max-width:none}.library-compact-bar .button{min-height:44px;white-space:nowrap}.library-quick-tabs{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;padding:2px 0 10px;margin:0 -2px;scrollbar-width:none}.library-quick-tabs::-webkit-scrollbar{display:none}.library-quick-tab,.library-filter-toggle{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;min-height:44px;border:1px solid var(--stroke);border-radius:999px;padding:8px 13px;background:var(--surface);color:var(--muted);font-size:12px;white-space:nowrap}.library-quick-tab strong{font:16px Georgia,serif;color:var(--ink)}.library-quick-tab.active,.library-filter-toggle.active{background:var(--soft);border-color:var(--accent);color:var(--accent)}.library-organizer{margin:0 0 8px}.library-count{margin:8px 2px 10px;color:var(--muted);font-size:12px}.library-selection-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;margin:0 0 10px;border:1px solid var(--stroke);border-radius:12px;background:var(--soft)}.library-selection-bar .button{padding:8px 10px}.word-list{max-height:none!important;overflow:visible!important;touch-action:pan-y}.word-row{position:relative;overflow:hidden;background:var(--surface)}.word-swipe-actions{position:absolute;inset:0 0 0 auto;display:flex;align-items:stretch;transform:translateX(100%);transition:transform .18s ease}.word-swipe-actions button{width:72px;border:0;color:#fff;background:#6f82a2;font-size:12px}.word-swipe-actions button.danger{background:#b95252}.word-row.swiped .word-swipe-actions{transform:translateX(0)}.word-row.swiped .word-item,.word-row.swiped .word-item:active{transform:translateX(-144px)}.word-item{position:relative;z-index:1;transition:background .18s ease,transform .18s ease,box-shadow .18s ease!important;touch-action:pan-y}.word-row.chosen .word-item{background:var(--soft)}.word-pick{position:absolute;right:13px;top:50%;display:grid!important;place-items:center;width:22px;height:22px;margin:0!important;border:1px solid var(--stroke);border-radius:50%;transform:translateY(-50%);color:#fff;background:var(--surface)}.word-pick.checked{background:var(--accent);border-color:var(--accent)}.word-row:has(.word-pick) .word-item-top,.word-row:has(.word-pick) .word-item>span,.word-row:has(.word-pick) .word-item>small{padding-right:30px}.word-actions-dialog{width:min(440px,calc(100% - 28px))}.word-actions-name{font:23px Georgia,serif;color:var(--ink);margin:6px 0 10px}.word-status-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:16px}.word-status-actions .button{min-height:46px;justify-content:flex-start;text-align:left}
@@ -246,7 +246,16 @@
 /* 手机答题区域的高度由实际键盘测量。输入框、跳过与按键始终处于同一停靠层。 */
 .answer-dock{display:flex;gap:8px;align-items:center;margin:0 auto 6px;width:100%;padding:3px}
 .answer-dock #spelling-answer{margin:0!important;min-width:0;flex:1;min-height:48px;max-height:76px;padding:8px 12px;line-height:1.35;overflow:auto;font-size:22px}
-.answer-dock #skip-input{margin:0!important;flex:0 0 88px;padding:4px 6px!important;line-height:1.45;font-size:13px;min-height:44px;white-space:normal}
+/* 跳过是次要动作，保留整块点击区，收起输入框形状的底色。 */
+#app-keyboard-portal .answer-dock #skip-input{
+ display:flex;align-items:center;justify-content:center;gap:4px;flex:0 0 auto;min-width:84px;
+ margin:0!important;padding:0 3px!important;min-height:46px;white-space:nowrap;
+ font-size:13px;font-weight:600;line-height:1.4;color:var(--accent);
+ background:transparent!important;box-shadow:none!important;border:0!important;backdrop-filter:none!important
+}
+.answer-dock #skip-input>*{pointer-events:none}
+#app-keyboard-portal .answer-dock #skip-input:active{background:var(--soft)!important}
+#app-keyboard-portal .answer-dock #skip-input::before,#app-keyboard-portal .answer-dock #skip-input::after{display:none}
 #key-layout{display:grid;min-width:0}
 .drag-word-preview{position:fixed;pointer-events:none;top:0;left:0;z-index:130;max-width:80vw;overflow-wrap:anywhere;padding:9px 14px;border-radius:12px;background:var(--accent);color:var(--surface);box-shadow:0 7px 18px #0002}
 .word-block{flex:none;min-width:0;width:100%}
@@ -325,4 +334,66 @@
 @media(max-width:720px) and (orientation:portrait){
  body.has-app-keyboard #view{height:calc(var(--question-room,48dvh) - 8px - env(safe-area-inset-top))}
  body.has-app-keyboard .review-primary h1{line-height:1.32!important}
+}
+
+/* 题干里的可查单词按正文行距排列。其它按钮仍使用原来的触控尺寸。 */
+.review-card .question-word{min-height:0;vertical-align:baseline;line-height:inherit}
+@media(max-width:720px){
+ .home-study-card:not(.intro-plan){gap:14px;scroll-margin-bottom:calc(84px + env(safe-area-inset-bottom))}
+ .home-study-card :is(.button,summary,input){scroll-margin-block:12px calc(84px + env(safe-area-inset-bottom))}
+ .home-study-card .home-study-controls{min-width:0;align-items:stretch}
+ .home-study-card .practice-controls{margin-top:2px}
+ .review-card.answer-shown{padding:14px;margin:8px 0}
+ .review-card.answer-shown .review-reference{margin:8px 0;line-height:1.4}
+ .review-card.answer-shown .review-reference>strong{font-size:22px;line-height:1.35}
+ .review-card.answer-shown .review-reference>.hint{margin:3px 0}
+ .review-card.answer-shown .rating-area{margin-top:10px}
+ .review-card.answer-shown .rating-area>p{margin:4px 0 8px}
+ .review-card.answer-shown .ratings{gap:8px}
+ .review-card.answer-shown .ratings .button{min-height:54px;padding:6px}
+ .review-card[data-review-type="spelling"] .review-primary h1.compact-heading{
+   font-size:17px;line-height:1.5!important;letter-spacing:0;font-weight:550;margin:7px 0
+ }
+ .review-card[data-review-type="spelling"] .review-primary .review-full summary{min-height:32px;display:flex;align-items:center}
+ .review-card[data-review-type="spelling"] .review-primary .review-full summary::before{content:"＋";margin-right:5px}
+ .review-card[data-review-type="spelling"] .review-primary .review-full[open] summary::before{content:"−"}
+ .review-card[data-review-type="spelling"].answer-shown .review-reference{
+   display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;align-items:center
+ }
+ .review-card[data-review-type="spelling"].answer-shown .review-reference>.hint{grid-column:1/-1}
+ .review-card.answer-shown .review-speak{margin:0;min-height:44px;padding:6px 9px}
+}
+@media(max-width:720px) and (max-height:720px){
+ .home-study-card .daily-meter>small{display:none}
+ .home-study-card .daily-meter{margin-block:6px}
+ .is-reviewing .review-definition-tabs{margin:6px auto}
+}
+/* 将两组菜单放入独立网格，避免有短轮或断点时几个操作互相挤压。 */
+.home-study-card .home-study-controls .practice-controls{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px;min-width:0
+}
+@media(min-width:721px){
+ .home-study-card .home-study-controls{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:12px}
+ .home-study-card .home-action-row .home-start,.home-study-card .home-action-row .home-next-group{min-width:0}
+ .home-study-card .home-action-row .home-add-word{min-width:128px}
+ .home-study-card .next-group-control{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center}
+}
+@media(max-width:720px){
+ .home-study-card .home-choice>summary{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 4px;line-height:1.45;padding:7px 10px
+ }
+ .home-study-card .home-choice>summary span{font-size:11px;color:var(--muted)}
+ .home-study-card .home-choice>summary strong{grid-column:1;font-size:13px}
+ .home-study-card .home-choice>summary::after{grid-area:1/2/3/3;align-self:center}
+ .home-study-card .home-choice[open]>.home-choice-menu{min-width:155px}
+ .home-study-card #definition-mode[open]>.home-choice-menu{left:auto;right:0}
+}
+@media(max-width:720px) and (max-height:630px){
+ .home-study-card:not(.intro-plan)>div:first-child>.eyebrow{display:none}
+ .home-study-card:not(.intro-plan){padding-block:12px;gap:10px}
+ .is-reviewing .review-heading+progress{display:block;margin:2px auto 5px}
+ .is-reviewing #view .review-definition-tabs{margin:4px auto!important}
+ .is-reviewing #view .review-card{margin-block:4px;padding-block:10px}
+ .is-reviewing .review-card[data-review-type="spelling"] .review-primary h1.compact-heading{font-size:16px;line-height:1.4!important}
+ .is-reviewing .review-primary .review-full{margin-block:0}
 }

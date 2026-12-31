@@ -298,7 +298,7 @@
     const active=state.words.filter(w=>!w.draft&&Number.isFinite(w.introducedAt));
     const stages=[0,0,0];for(const w of active)stages[C.meaningPasses(w)]++;
     const meter=`<div class="daily-meter"><div>今日新词 <b>${planned.newToday} / ${planned.plan.newPerDay}</b> · 还可学 ${Math.min(overall.waitingWords,overall.remainingNew)} 个</div><progress aria-label="今日新词" max="${planned.plan.newPerDay||1}" value="${Math.min(planned.newToday,planned.plan.newPerDay)}"></progress><div class="stage-track"><span>初测 ${stages[0]}</span>→<span>复测 ${stages[1]}</span>→<span>进阶 ${stages[2]}</span></div><small>复习不限量 · 词义和已标注的词性各过两次</small></div>`;
-    return `<section class="study-plan-card home-study-card"><div><span class="eyebrow">TODAY'S PLAN</span><h2>${title}</h2><p>到期复习不设题量上限；每日计划只限制新词数量。</p>${upcoming.length?`<small>下一次到期：${date(Math.min(...upcoming))}</small>`:''}${meter}${estimate}</div><div class="plan-numbers">${nextGroup&&!pending&&hasSelectedReview?`<button id="start-review" class="due-link" aria-label="单独开始到期复习"><strong>${planned.tasks.length}</strong> 道到期复习 ↗</button>`:`<span><strong>${new Set(planned.tasks.map(q=>q.id)).size}</strong> 个词待复习</span>`}<span><strong>${practiceType==='all'?planned.doneToday:overall.tasks.length}</strong> ${practiceType==='all'?'项今日已练':'道全部到期'}</span><span><strong>${planned.waitingWords}</strong> 个等待安排</span></div><div class="home-study-controls">${practiceControlsHTML()}${shortAction}<div class="home-action-row">${mainAction}<button type="button" class="home-add-word" id="home-add-word"><span class="home-add-icon">＋</span><span><small>COLLECT A WORD</small><strong>添加新词</strong></span></button></div>${endAction}</div><details><summary>调整每日计划</summary><div class="plan-inputs"><label>每天新词<input id="plan-new" type="number" min="0" max="50" value="${planned.plan.newPerDay}"></label><button type="button" class="button" id="save-plan">保存计划</button></div><p class="hint">所有到期复习都会保留，不受每日新词上限和当天练习次数影响。</p></details></section>`;
+    return `<section class="study-plan-card home-study-card"><div><span class="eyebrow">TODAY'S PLAN</span><h2>${title}</h2><p>到期复习不设题量上限；每日计划只限制新词数量。</p>${upcoming.length?`<small>下一次到期：${date(Math.min(...upcoming))}</small>`:''}${meter}${estimate}</div><div class="plan-numbers">${nextGroup&&!pending&&hasSelectedReview?`<button id="start-review" class="due-link" aria-label="单独开始到期复习"><strong>${planned.tasks.length}</strong> 道到期复习 ↗</button>`:`<span><strong>${new Set(planned.tasks.map(q=>q.id)).size}</strong> 个词待复习</span>`}<span><strong>${practiceType==='all'?planned.doneToday:overall.tasks.length}</strong> ${practiceType==='all'?'项今日已练':'道全部到期'}</span><span><strong>${planned.waitingWords}</strong> 个等待安排</span></div><div class="home-study-controls">${pending?'':shortAction}<div class="home-action-row">${mainAction}<button type="button" class="home-add-word" id="home-add-word"><span class="home-add-icon">＋</span><span><small>COLLECT A WORD</small><strong>添加新词</strong></span></button></div>${pending?shortAction:''}${endAction}${practiceControlsHTML()}</div><details><summary>调整每日计划</summary><div class="plan-inputs"><label>每天新词<input id="plan-new" type="number" min="0" max="50" value="${planned.plan.newPerDay}"></label><button type="button" class="button" id="save-plan">保存计划</button></div><p class="hint">所有到期复习都会保留，不受每日新词上限和当天练习次数影响。</p></details></section>`;
   }
   let dueRefresh;
   // 只取近七天各能力的最后一次结果。错题练习有独立断点，不改日程和正式成绩。
@@ -1050,7 +1050,19 @@
       dismissKeyboard();session.index++;session.answer='';session.revealed=false;session.puzzle=null;session.puzzleKey=null;session.choiceKey=null;session.choiceOptions=null;session.choiceSelected=[];session.sentenceFailed=false;session.sentenceHintOpen=false;session.sentenceHintUsed=false;session.firstSentenceAnswer=undefined;session.spellUpper=false;session.symbols=false;session.cursor=0;session.started=Date.now();renderReview();
     }));
     if(keepScroll&&t==='context'&&!session.revealed)scheduleCheckpoint();else persistSession();
-    requestAnimationFrame(()=>{if(keepScroll)window.scrollTo(0,previousScroll);else $('#view').scrollIntoView({block:'start',behavior:'auto'});});
+    // 先保留题目上下文。评分行超出可见区时，仅移动必要距离，避免键盘收起后还要手动找按钮。
+    const card=$('.review-card');
+    requestAnimationFrame(()=>{
+      if(!card?.isConnected)return;
+      if(keepScroll){window.scrollTo(0,previousScroll);return;}
+      const ratings=card.querySelector('.ratings');
+      if(!ratings){$('#view').scrollIntoView({block:'start',behavior:'auto'});return;}
+      const top=window.scrollY+$('#view').getBoundingClientRect().top;
+      const viewport=window.visualViewport;
+      const bottom=(viewport?.height||window.innerHeight)+(viewport?.offsetTop||0);
+      const end=window.scrollY+ratings.getBoundingClientRect().bottom+24;
+      window.scrollTo({top:Math.max(0,top,end-bottom),behavior:'instant'});
+    });
   }
   // 报告只汇总实际日志，不把选择题或自评转换成未经验证的掌握概率。
   function renderInsights(){
