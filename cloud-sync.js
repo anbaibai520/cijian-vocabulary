@@ -75,6 +75,7 @@
   function create({onRemoteState,onStatus}={}){
     const builtIn=bundledConfig?.url&&bundledConfig?.anonKey?{url:cleanUrl(bundledConfig.url),anonKey:String(bundledConfig.anonKey).trim()}:null;
     const direct=independent?.(fetcher,builtIn);
+    let useParts=false;
     const storedConfig=read(CONFIG_KEY,null),configChanged=Boolean(builtIn&&storedConfig&&(storedConfig.url!==builtIn.url||storedConfig.anonKey!==builtIn.anonKey));
     // 正式版已内置词间服务时，旧版遗留的手动配置不能继续覆盖它。否则界面显示
     // “受管理”，实际请求却仍发往旧项目，用户也没有入口修正。
@@ -102,7 +103,7 @@
       workerUrl==='https://cijian-api.cijian-vocabulary.workers.dev'&&Date.now()>=retryCopyAt;
     function invalidate(){
       clearTimeout(copyTimer);copyRevision='';retryCopyAt=0;
-      epoch++;libraryPass=libraryWait=null;skipMirrorUntil=0;clearTimeout(timer);refreshing=null;latest=null;clearSharedPages();
+      useParts=false;epoch++;libraryPass=libraryWait=null;skipMirrorUntil=0;clearTimeout(timer);refreshing=null;latest=null;clearSharedPages();
     }
     function checkSession(generation){
       if(generation!==epoch||!sessionValid())throw new Error('登录状态已变化，请重新同步。');
@@ -152,6 +153,7 @@
       catch(error){if(generation===epoch&&error.status===401){clearExpiredSession();throw new Error('登录已过期，请重新登录。');}throw error}
       checkSession(generation);
       if(user?.id!==session.user.id)throw new Error('账号状态不一致，请重新登录。');
+      useParts=!!direct&&user.parts===1&&!!globalThis.crypto?.subtle;
       session.user=user;write(SESSION_KEY,session);meta.lastSeenAt=Date.now();persist();return true;
     }
     async function projectHeartbeat(){
@@ -199,7 +201,73 @@
         if(generation===epoch&&revision===meta.lastRevision&&!meta.dirty)void personalCopy(true);
       },1200);
     }
-    async function readRemote(versionOnly=false){
+    // 块边界按记录数固定。仅在某块太大时对该块二分，避免改一个词导致后续数据全部重传。
+    const postPart=(path,data)=>request('/sync/'+path,{method:'POST',body:JSON.stringify(data)});
+    async function splitBackup(value){
+      const clean=C.compactState(value),parts=new Map(),encoder=new TextEncoder();
+      let total=0;
+      async function add(kind,rows){
+        const data={kind,rows},raw=JSON.stringify(data),bytes=encoder.encode(raw).length;
+        if(bytes>250000){
+          if(rows.length===1)throw Error('单条数据过大，请先导出备份。');
+          const half=Math.ceil(rows.length/2);
+          await add(kind,rows.slice(0,half));await add(kind,rows.slice(half));return;
+        }
+        total+=bytes;
+        if(total>8388608||parts.size>=128)throw Error('已超过分块备份容量，请导出本机备份。');
+        const key=await hash(raw);
+        if(parts.has(key))throw Error('检测到完全重复的记录块，已停止覆盖。');
+        parts.set(key,data);
+      }
+      for(const [kind,count] of [['words',256],['logs',800]]){
+        for(let i=0;i<clean[kind].length;i+=count)await add(kind,clean[kind].slice(i,i+count));
+      }
+      return parts;
+    }
+    async function transfer(keys,action,phase,generation){
+      let done=0;
+      for(let i=0;i<keys.length;i+=3){
+        checkSession(generation);
+        emit(phase,'已完成 '+done+' / '+keys.length+' 块，完成校验前保留原有备份。');
+        const batch=await Promise.allSettled(keys.slice(i,i+3).map(action));
+        checkSession(generation);
+        const failure=batch.find(r=>r.status==='rejected');if(failure)throw failure.reason;
+        done+=batch.length;
+      }
+    }
+    async function pushParts(value,previous,tombstones,revision){
+      const generation=epoch,parts=await splitBackup(value),keys=[...parts.keys()];
+      checkSession(generation);
+      const check=await postPart('check',{parts:keys});
+      if(!Array.isArray(check?.missing)||check.missing.some(k=>!parts.has(k)))throw Error('云端分块列表异常。');
+      await transfer(check.missing,async key=>{
+        const result=await postPart('part?key='+key,parts.get(key));
+        if(result?.digest!==key)throw Error('上传校验失败，已保留原备份。');
+      },'上传中',generation);
+      checkSession(generation);emit('校验中','分块已就绪，正在确认云端版本…');
+      const result=await postPart('commit',{revision,previous:previous||null,parts:keys,plan:value.plan,tombstones,
+        words:value.words.length,events:value.logs.length});
+      if(previous&&Array.isArray(result)&&!result.length)return null;
+      if(result?.length!==1||result[0]?.revision!==revision)throw Error('未收到完整备份的确认，请重新同步。');
+      return revision;
+    }
+    async function loadParts(row,local,generation){
+      if(!Array.isArray(row.parts)||row.parts.length>128||row.parts.some(k=>!/^[0-9a-f]{64}$/.test(k))||
+         new Set(row.parts).size!==row.parts.length)throw Error('云端分块目录无效。');
+      let blocks=new Map();
+      if(local)try{blocks=await splitBackup(local);}catch{/* 本地缓存过大时仍允许主动下载 */}
+      await transfer(row.parts.filter(k=>!blocks.has(k)),async key=>{
+        const block=await request('/sync/part?key='+key,{method:'GET'});
+        if(!['words','logs'].includes(block?.kind)||!Array.isArray(block.rows)||await hash(JSON.stringify(block))!==key)
+          throw Error('下载校验失败，已保留本机数据。');
+        blocks.set(key,block);
+      },'下载中',generation);
+      const state={version:1,plan:row.plan,words:[],logs:[]};
+      for(const key of row.parts){const block=blocks.get(key);state[block.kind].push(...block.rows);}
+      return state;
+    }
+    async function readRemote(versionOnly=false,local){
+      const ownerEpoch=epoch;
       if(!versionOnly&&canCopy()){
         const generation=epoch;
         const copy=await personalCopy();
@@ -208,7 +276,7 @@
       }
       const uid=encodeURIComponent(session.user.id);
       const fields=versionOnly?'revision':'revision,state,tombstones,updated_at';
-      const rows=await request('/rest/v1/'+TABLE+'?select='+fields+'&user_id=eq.'+uid,{method:'GET'});
+      const rows=await request(useParts&&!versionOnly?'/sync/manifest':'/rest/v1/'+TABLE+'?select='+fields+'&user_id=eq.'+uid,{method:'GET'});
       // 格式错误不能当作「新账号」，否则可能把空词库写回服务器。
       if(!Array.isArray(rows)||rows.length>1)throw new Error('云端同步响应异常，已停止写入。');
       // 新账号还没有可复制的版本。完成首份主库写入后即可在后台创建副本。
@@ -216,6 +284,7 @@
       const row=rows[0];
       if(!row||typeof row.revision!=='string'||!row.revision)throw new Error('云端版本信息不完整，已停止写入。');
       if(versionOnly)return {revision:row.revision};
+      if(useParts&&row.parts)row.state=await loadParts(row,local,ownerEpoch);
       return {revision:row.revision,tombstones:row.tombstones&&typeof row.tombstones==='object'?row.tombstones:{},state:C.validateBackup(row.state)};
     }
     // 由数据库在同一条 UPDATE 内比较旧版本并写入。首次创建依靠 user_id 唯一约束。
@@ -229,6 +298,8 @@
       }else body.user_id=uid;
       let rows;
       try{
+        if(useParts&&(value.words.length>=300||value.logs.length>=800||JSON.stringify(body).length>=320000))
+          return await pushParts(value,previous,tombstones,revision);
         rows=await request('/rest/v1/'+TABLE+'?'+params,{method:previous?'PATCH':'POST',
           headers:{Prefer:'return=representation'},body:JSON.stringify(body)});
       }catch(err){
@@ -260,12 +331,12 @@
           for(let attempt=0;attempt<3;attempt++){
             const version=changes,local=latest||localState;
             const fast=!manual&&!!meta.lastRevision&&!attempt;
-            let remote=await readRemote(fast);
+            let remote=await readRemote(fast,local);
             checkSession(generation);
             if(version!==changes)continue;
             const same=remote&&remote.revision===meta.lastRevision;
             if(fast&&remote&&!same){
-              remote=await readRemote();checkSession(generation);
+              remote=await readRemote(false,local);checkSession(generation);
               if(version!==changes)continue;
             }
             if(same&&!meta.dirty&&(!manual||direct&&JSON.stringify(remote.state)===JSON.stringify(local)))return accepted(local,remote.revision,meta.tombstones,'本机与云端一致。');
