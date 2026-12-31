@@ -540,7 +540,18 @@
     }
     const submitReport=({word,kind,category,question,issue})=>reportRequest('',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({word,kind,category,question,issue})});
     const myReports=()=>reportRequest('?select=word,kind,category,created_at,status,reply,question,issue&order=created_at.desc&limit=50',{method:'GET'});
-    return {submitReport,myReports,configured:()=>configured(),status:()=>({...state,configured:configured(),managed:Boolean(builtIn),signedIn:sessionValid(),projectUrl:direct?workerUrl+'/v2':config?.url||'',account:meta.account||'',lastError:meta.lastError||'',lastSeenAt:Number(meta.lastSeenAt)||0}),saveConfig,signUp,signIn,changePassword,logout,start,diagnose,sync,uploadLocal,downloadRemote,markLocalChange,heartbeat,projectHeartbeat,merge,queueGenerated,flushGenerated,vocabularyStatus,searchVocabulary,vocabularyPage};
+    async function support(update){
+      if(!direct||!sessionValid())throw Error('请先登录新版账号。');
+      const generation=epoch;
+      const data=await request('/support',update?{method:'POST',body:JSON.stringify(update)}:{method:'GET'});
+      checkSession(generation);return data;
+    }
+    function generateForAccount(code,input,signal){
+      if(!direct||!sessionValid())return null;
+      return fetcher('https://cijian-api.cijian-vocabulary.workers.dev/generate',{method:'POST',redirect:'error',credentials:'omit',
+        signal,headers:{Authorization:'Bearer '+code,'Content-Type':'application/json','X-Cijian-Session':session.access_token},body:JSON.stringify(input)});
+    }
+    return {support:direct?support:null,generateForAccount,submitReport,myReports,configured:()=>configured(),status:()=>({...state,configured:configured(),managed:Boolean(builtIn),signedIn:sessionValid(),projectUrl:direct?workerUrl+'/v2':config?.url||'',account:meta.account||'',lastError:meta.lastError||'',lastSeenAt:Number(meta.lastSeenAt)||0}),saveConfig,signUp,signIn,changePassword,logout,start,diagnose,sync,uploadLocal,downloadRemote,markLocalChange,heartbeat,projectHeartbeat,merge,queueGenerated,flushGenerated,vocabularyStatus,searchVocabulary,vocabularyPage};
   }
   return {create,merge,cleanUrl};
 });

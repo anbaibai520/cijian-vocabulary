@@ -323,7 +323,7 @@
     const words=data.words.map(x=>normalizeWord(x));
     if(new Set(words.map(w=>w.id)).size!==words.length || new Set(words.map(w=>key(w.word))).size!==words.length)throw new Error('备份包含重复 ID 或重复单词。');
     const ids=new Set(words.map(w=>w.id));
-    const logs=data.logs.filter(x=>x && ids.has(x.wordId) && TYPES[x.type] && ['again','hard','good','easy'].includes(x.rating) && Number.isFinite(x.time)).map(x=>({wordId:x.wordId,type:x.type,rating:x.rating,time:x.time,elapsed:Math.max(0,Number(x.elapsed)||0),answer:String(x.answer||'').slice(0,4000),usedHint:Boolean(x.usedHint)}));
+    const logs=data.logs.filter(x=>x && ids.has(x.wordId) && TYPES[x.type] && ['again','hard','good','easy'].includes(x.rating) && Number.isFinite(x.time)).map(x=>({wordId:x.wordId,type:x.type,rating:x.rating,time:x.time,elapsed:Math.max(0,Number(x.elapsed)||0),answer:String(x.answer||'').slice(0,4000),usedHint:Boolean(x.usedHint),...(typeof x.correct==='boolean'?{correct:x.correct}:{})}));
     return {version:VERSION,words,logs,plan:normalizePlan(data.plan)};
   }
   function mergeWords(existing,incoming) {

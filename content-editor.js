@@ -252,9 +252,10 @@ window.VocabContentEditor=class {
     }
     let response;
     try{
-      response=await fetch(url+path,{method:input?'POST':'GET',redirect:'error',credentials:'omit',
+      const attributed=input&&path==='/generate'&&window.CijianGenerateForAccount?.(code,input,AbortSignal.timeout(75000));
+      response=await (attributed||fetch(url+path,{method:input?'POST':'GET',redirect:'error',credentials:'omit',
         headers:{Authorization:'Bearer '+code,'Content-Type':'application/json'},
-        body:input?JSON.stringify(input):undefined,signal:AbortSignal.timeout(75000)});
+        body:input?JSON.stringify(input):undefined,signal:AbortSignal.timeout(75000)}));
     }catch{throw new Error('平台 AI 暂时无法连接，请稍后再试。');}
     const result=await response.json();
     if(!response.ok)throw new Error('平台 AI · '+(result.error||'请求失败'));
