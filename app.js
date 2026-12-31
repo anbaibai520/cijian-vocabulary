@@ -70,6 +70,7 @@
     },
     onStatus(){if(appInitialized&&view==='settings')window.dispatchEvent(new Event('cijian-cloud-status'));}
   });
+  window.CijianGenerateForAccount=cloudSync?.generateForAccount;
   window.CijianGeneratedVocabulary={queue:(input,rows)=>cloudSync?.queueGenerated(input,rows)};
   let lastPointerAction=null;
   document.addEventListener('pointerdown',event=>{lastPointerAction={target:event.target.closest('button,summary,input,textarea,a')||event.target,time:Date.now()};},{capture:true,passive:true});
@@ -879,12 +880,18 @@
       if(task.type==='meaning'&&C.rawMeaning(w)<2)review.meaning.options=(second?session.firstChoice.options:session.choiceOptions)||[];
       const updated={...w,introducedAt:isNewAdmission?now:w.introducedAt,updatedAt:now,review};
       const entries=[{wordId:w.id,type:task.type,rating,time:now,elapsed:now-session.started,answer:second?session.firstChoice.answer:session.firstSentenceAnswer??session.answer,skipped:Boolean(session.skipped),usedHint:t==='context'&&Boolean(session.sentenceHintUsed)}];
+      // 客观判分与自评分别保存。组句重试按照首次提交统计。
+      const scored=C.questionFor(w,task.type);
+      if(!session.skipped&&scored.answer!=null){
+        entries[0].correct=second?result.meaning:task.type==='context'?C.matchesSentence(entries[0].answer,scored.answer):
+          task.type==='pos'&&scored.multiple?C.matchesAllAnswers(session.answer,scored.answers):C.matchesAnswer(session.answer,scored.answer);
+      }
       if(second){
         const posRating=result.pos?(result.passed?rating:'good'):'again';
         review.pos=C.scheduleFor(w,'pos',posRating,now);
         // 分题保存，各自累计独立通过次数。
 
-        entries.push({wordId:w.id,type:'pos',rating:posRating,time:now,elapsed:0,answer:session.answer,usedHint:false});
+        entries.push({wordId:w.id,type:'pos',rating:posRating,...(!session.skipped?{correct:result.pos}:{}),time:now,elapsed:0,answer:session.answer,usedHint:false});
       }
       const completed=session.index===session.queue.length-1;
       if(['meaning','pos'].includes(task.type)&&C.meaningPasses(w)<2&&C.meaningPasses(updated)===2){
@@ -902,6 +909,67 @@
   function renderInsights(){
     $('#view').innerHTML=heading('PROGRESS YOU CAN SEE','学习记录','用实际练习记录认识自己，各类能力独立查看。')+`<div class="insight-grid">${Object.keys(C.TYPES).filter(t=>t!=='usage').map(t=>{const logs=state.logs.filter(l=>l.type===t),successful=logs.filter(l=>['good','easy'].includes(l.rating));return `<article class="stat-card"><h2>${label(t)}</h2><strong>${logs.length}<small> 次练习</small></strong><p>明确答对 ${successful.length} 次 · 模糊 ${logs.filter(l=>l.rating==='hard').length} 次 · 答错 ${logs.filter(l=>l.rating==='again').length} 次</p><span class="hint">${['usage','meaning','pos'].includes(t)?'此维度以个人自评为准':'此维度结合答案匹配与自评'}</span></article>`;}).join('')}</div><div class="section-title"><h2>最近练习</h2><span>最近 30 次</span></div><div class="table-wrap"><table><thead><tr><th>单词</th><th>练习</th><th>结果</th><th>时间</th></tr></thead><tbody>${state.logs.slice(-30).reverse().map(l=>`<tr><td>${esc(wordById(l.wordId)?.word)}</td><td>${label(l.type)}</td><td>${{again:'忘记 / 答错',hard:'模糊 / 很慢',good:'正确',easy:'正确且轻松'}[l.rating]}</td><td>${date(l.time)}</td></tr>`).join('')||'<tr><td colspan="4">还没有记录，完成第一轮主动回忆后会显示在这里。</td></tr>'}</tbody></table></div><p class="hint">本版展示真实次数，不推算掌握概率。新语境题来自你录入或示例题库；反复练习后不再代表未见过的测试。</p>`;
   }
+  // 用户单独选择可见范围，默认关闭。只展示服务器确认的授权状态。
+  function supportSettings(section){
+    const panel=document.createElement('details');
+    panel.className='provider-panel support-settings';
+    panel.innerHTML=`<summary>诊断授权与访问记录</summary>
+      <p>仅在需要排查问题时开启。指定管理员可在 15 分钟内只读查看所选的云端资料。</p>
+      <p data-state role="status"></p>
+      <div data-options hidden>
+        <label>管理员账号<input type="text" maxlength="32" autocomplete="off" placeholder="填写协助你的管理员账号" autocapitalize="none"></label>
+        <div class="support-scopes">
+          <label><input type="checkbox" value="words"> 词库 · 单词、词性和汉译</label>
+          <label><input type="checkbox" value="notes"> 笔记 · 单词和个人笔记</label>
+          <label><input type="checkbox" value="answers"> 答题 · 单词、答案、时间及评分</label>
+        </div>
+        <button type="button" class="button primary" data-grant>授权 15 分钟</button>
+      </div>
+      <div class="actions"><button type="button" class="button" data-revoke hidden>立即撤销</button>
+      <button type="button" class="button" data-reload>刷新状态</button></div>
+      <h3>最近操作</h3><p>管理员可查看学习统计和平台 AI 用量。诊断记录保留 90 天，展示最近 50 条。</p>
+      <div data-audit></div>`;
+    section.append(panel);
+    const find=s=>panel.querySelector(s),state=find('[data-state]'),options=find('[data-options]'),revoke=find('[data-revoke]');
+    const labels={words:'词库',notes:'个人笔记',answers:'答题记录',summary:'学习统计'};
+    const format=t=>new Date(t).toLocaleString('zh-CN',{hour12:false});
+    let busy=false,timer;
+    async function update(input){
+      if(busy||!panel.isConnected)return;
+      busy=true;state.textContent='正在核对授权…';
+      panel.querySelectorAll('button').forEach(b=>b.disabled=true);
+      try{
+        const {grant,events,now}=await cloudSync.support(input);
+        if(!panel.isConnected)return;
+        clearTimeout(timer);options.hidden=!!grant;revoke.hidden=!grant;
+        state.textContent=grant?grant.admin+' 可查看'+grant.scopes.map(k=>labels[k]).join('、')+'，截止 '+format(grant.expires):'当前未授权查看明细';
+        if(grant)timer=setTimeout(()=>{if(panel.open&&panel.isConnected)update()},Math.max(100,grant.expires-now+150));
+        if(input)panel.querySelectorAll('[type=checkbox]').forEach(c=>c.checked=false);
+        const history=find('[data-audit]');history.replaceChildren();
+        for(const e of events){
+          const p=document.createElement('p');
+          p.textContent=format(e.at)+' · '+e.actor+' '+({view:'查看',grant:'授权',revoke:'撤销授权'}[e.action]||'操作')+
+            e.scope.split(',').map(k=>labels[k]||'').join('、');
+          history.append(p);
+        }
+        if(!events.length)history.textContent='暂无操作';
+        if(input&&panel.open){
+          const target=grant?revoke:find('[data-state]');
+          target.scrollIntoView({block:'center',behavior:'instant'});
+        }
+      }catch(e){state.textContent='未确认授权状态，请刷新核对。'+e.message}
+      finally{busy=false;panel.querySelectorAll('button').forEach(b=>b.disabled=false)}
+    }
+    panel.ontoggle=()=>{if(panel.open)update();else clearTimeout(timer)};
+    find('[data-reload]').onclick=()=>update();
+    revoke.onclick=()=>update({action:'revoke'});
+    find('[data-grant]').onclick=()=>{
+      const scopes=Array.from(panel.querySelectorAll('input:checked'),c=>c.value);
+      const admin=find('input[type=text]').value.trim().toLowerCase();
+      if(!admin||!scopes.length){state.textContent='请填写管理员账号，并选择至少一项。';return}
+      if(confirm('允许 '+admin+' 在 15 分钟内查看'+scopes.map(k=>labels[k]).join('、')+'？'))update({action:'grant',admin,scopes});
+    };
+  }
   function cloudSettingsSection(){
     const sync=cloudSync?.status?.()||{configured:false,signedIn:false,phase:'不可用',message:'当前资源未加载同步模块。',projectUrl:'',account:''};
     const section=document.createElement('section');section.className='settings-section cloud-settings';section.dataset.signedIn=String(Boolean(sync.signedIn));
@@ -910,6 +978,7 @@
       ${sync.signedIn?`<div class="cloud-account"><span>当前账户</span><strong>${esc(sync.account||'已登录')}</strong></div><div class="cloud-direction"><strong>默认：双向安全合并</strong></div><div class="actions"><button type="button" class="button primary" id="cloud-sync-now">双向安全合并</button><button type="button" class="button" id="cloud-upload-local">上传本机 → 云端</button><button type="button" class="button" id="cloud-download-remote">下载云端 → 本机</button><button type="button" class="button" id="cloud-logout">退出同步账号</button></div><details class="provider-panel"><summary>修改同步密码</summary><div class="cloud-login"><label>新密码<input id="cloud-new-password" type="password" autocomplete="new-password" placeholder="输入新密码"></label></div><div class="actions"><button type="button" class="button" id="cloud-change-password">保存新密码</button></div></details>`:`<div class="cloud-login"><label>账户名<input id="cloud-account" autocomplete="username" maxlength="32" value="${esc(sync.account||'')}" placeholder="3–32 位英文或数字"></label><label>密码<input id="cloud-password" type="password" autocomplete="current-password" placeholder="输入密码"></label></div><div class="actions"><button type="button" class="button primary" id="cloud-login">登录同步账号</button><button type="button" class="button" id="cloud-signup">创建词间账号</button></div>`}
       ${projectConfig}`;
     const updateStatus=()=>{const current=cloudSync?.status?.();if(!current)return;const phase=section.querySelector('#cloud-sync-phase'),message=section.querySelector('#cloud-sync-status');if(phase)phase.textContent=current.phase;if(message)message.textContent=current.message;};
+    if(sync.signedIn&&cloudSync.support)supportSettings(section);
     window.CijianCloudStatusUpdate=updateStatus;
     if(section.querySelector('#cloud-save-config'))section.querySelector('#cloud-save-config').onclick=()=>safe(()=>{cloudSync.saveConfig({url:section.querySelector('#cloud-url').value,anonKey:section.querySelector('#cloud-anon-key').value});renderSettings();notice('Supabase 项目配置已保存在本机。');});
     const credentials=()=>({account:section.querySelector('#cloud-account')?.value.trim()||'',password:section.querySelector('#cloud-password')?.value||''});

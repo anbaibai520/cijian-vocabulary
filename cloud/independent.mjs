@@ -1,3 +1,4 @@
+import {people} from './people.mjs';
 import {ready,stats,activity,day} from './store.mjs';
 import {snapshot,usage} from './bridge.mjs';
 
@@ -125,6 +126,7 @@ async function route(req,env,reply){
   const user=await stmt('SELECT a.id,a.admin FROM v2_sessions s JOIN v2_accounts a ON a.id=s.owner WHERE s.digest=? AND s.expires>?',digest,now).first();
   if(!user)reject(401,'登录已过期，请重新登录。');
   const id=user.id;
+  if(path==='/support'||path==='/admin/person')return await people({path,get,post,req,stmt,db,body,reply,id,user,digest});
   if(get&&path==='/auth/v1/user')return reply({id});
   if(post&&path==='/auth/v1/logout'){
     await stmt('DELETE FROM v2_sessions WHERE digest=?',digest).run();return reply({});
@@ -133,7 +135,7 @@ async function route(req,env,reply){
     const {salt,key}=await body(req,1024);
     if(!validId(salt)||!validId(key))reject(400,'密码格式无效。');
     await db.batch([stmt('UPDATE v2_accounts SET salt=?,verifier=?,changed=? WHERE id=?',salt,await hash(salt+':'+key),iso,id),
-      stmt('INSERT INTO v2_changes VALUES(?,?)',id,now),stmt('DELETE FROM v2_sessions WHERE owner=? AND digest<>?',id,digest)]);
+      stmt('INSERT INTO v2_changes VALUES(?,?)',id,now),stmt('DELETE FROM v2_consent WHERE owner=?',id),stmt('DELETE FROM v2_sessions WHERE owner=? AND digest<>?',id,digest)]);
     return reply({id});
   }
   if(path==='/rest/v1/learning_states'){
@@ -204,7 +206,7 @@ async function route(req,env,reply){
     return reply(!!(await stmt("UPDATE v2_reports SET status=?,reply=?,handled_at=? WHERE id=? AND status='pending'",outcome,note.trim(),iso,ticket).run()).meta.changes);
   }
   if(get&&path==='/rest/v1/rpc/cijian_account_stats'){
-    const rows=await list('SELECT a.name username,a.registered,a.last_login,s.updated last_sync,s.stats,(SELECT count(*) FROM v2_generated g WHERE g.owner=a.id) generated FROM v2_accounts a LEFT JOIN v2_state s ON a.id=s.owner ORDER BY a.name');
+    const rows=await list('SELECT a.name username,a.registered,a.last_login,s.updated last_sync,s.stats,(SELECT expires FROM v2_consent WHERE owner=a.id AND admin=? AND expires>?) consent_until,(SELECT count(*) FROM v2_generated g WHERE g.owner=a.id) generated FROM v2_accounts a LEFT JOIN v2_state s ON a.id=s.owner ORDER BY a.name',id,now);
     return reply(rows.map(activity));
   }
   if(get&&path==='/rest/v1/rpc/cijian_security_stats')return reply(await list('SELECT name username,last_login,changed password_changed_at,(SELECT count(*) FROM v2_changes WHERE owner=a.id AND at>=?) changes_30d FROM v2_accounts a ORDER BY name',now-2592000000));

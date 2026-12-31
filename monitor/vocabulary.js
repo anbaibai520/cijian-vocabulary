@@ -29,7 +29,7 @@
   el('security-view').onclick=()=>chooseSecurity(true);
   const eventTime=t=>t?stamp(t):'无记录';
   function reset(){
-    aiUpdated=0;el('refresh-ai').disabled=false;
+    stopAccount();aiUpdated=0;el('refresh-ai').disabled=false;
     for(const id of ['ai-status','ai-metrics','ai-seats','ai-detail'])el(id).replaceChildren();
     detailCache.clear();inflight.clear();
     request?.abort();request=null;
@@ -40,7 +40,7 @@
     text('index-progress','');el('index-progress').hidden=true;
     el('ticket-filter').disabled=false;el('ticket-filter').value='pending';text('dtitle','');
     for(const id of ['ticket-list','ticket-count','report-status','account-list','word-list','numbers','people-status','word-status','word-count','wpage','upage'])el(id).replaceChildren();
-    el('search').value=el('filter-people').value='';
+    el('activity-filter').value=el('search').value=el('filter-people').value='';
     if(el('dialog').dataset.account){el('dialog').close();el('body').replaceChildren();delete el('dialog').dataset.account}
   }
   async function call(path,signal,body){
@@ -78,7 +78,7 @@
       const data=await call('/auth/v1/token?grant_type=password',ctl.signal,{email:user+'@cijian.invalid',password});
       if(ctl.signal.aborted)return;
       if(!data.access_token||!data.user?.id)throw Error('登录响应不完整。');
-      session={token:data.access_token,uid:data.user.id};
+      session={name:user,token:data.access_token,uid:data.user.id};
       expiry=setTimeout(()=>leave('会话已过期，请重新登录。'),Math.min(3600,data.expires_in||3600)*1000);
       el('login').reset();document.querySelector('[data-tab="'+returnTo+'"]').click();
     }catch(err){if(!ctl.signal.aborted)text('word-status',err.message)}
@@ -134,10 +134,145 @@
     }
     d.ontoggle=expand;return d;
   }
+  const scopeLabels={summary:'学习统计',words:'个人词库',notes:'个人笔记',answers:'答题记录'};
+  const activityTypes={meaning:'词义',pos:'词性',spelling:'拼写',context:'组句',transfer:'新语境',synonym:'近义词',morphology:'变形',usage:'造句'};
+  const scoreLabel={again:'忘记',hard:'困难',good:'记住',easy:'熟练'};
+  const percent=(a,b)=>b?Math.round(a*100/b)+'%':'—';
+  let stopAccount=()=>{};
+  function openAccount(row){
+    stopAccount();
+    const dialog=el('dialog'),body=el('body'),ctl=new AbortController(),signal=ctl.signal;
+    const ownerSession=session,send=direct;
+    let page=0,active='summary',grant=null,summary=null,job=0,check,expiryTimer,checking=false;
+    dialog.dataset.account='1';dialog.classList.add('person');text('dtitle',row.username);
+    const block=(tag='div',cls='')=>safe(tag,'',cls);
+    const button=(label,action)=>{const b=safe('button',label);b.type='button';b.onclick=action;return b};
+    const tabs=block('div','person-tabs'),content=block('section','person-content');
+    content.setAttribute('aria-live','polite');
+    body.replaceChildren(tabs,content);
+    const alive=()=>!signal.aborted&&session===ownerSession&&dialog.open&&mode==='people';
+    function clear(){
+      ctl.abort();clearInterval(check);clearTimeout(expiryTimer);
+      dialog.classList.remove('person');delete dialog.dataset.account;
+      body.replaceChildren();text('dtitle','');summary=null;
+      document.removeEventListener('visibilitychange',onVisibility);
+      dialog.removeEventListener('close',clear);
+      stopAccount=()=>{};
+    }
+    function onVisibility(){if(document.hidden&&scopeLabels[active]&&active!=='summary')hideDetail('页面离开后已隐藏明细。')}
+    stopAccount=()=>{if(dialog.open)dialog.close();clear()};
+    dialog.addEventListener('close',clear);document.addEventListener('visibilitychange',onVisibility);
+    dialog.showModal();
+    const copy=button('复制用户名',async()=>{try{await navigator.clipboard.writeText(row.username);copy.textContent='已复制'}catch{copy.textContent='请选中用户名复制'}});
+    const api=async(scope,offset=0)=>{
+      const res=await send('/admin/person',{method:'POST',signal:AbortSignal.any([signal,AbortSignal.timeout(12000)]),body:JSON.stringify({name:row.username,scope,offset})},ownerSession.token);
+      if(!res.ok)throw Error(res.status===403?'无权查看或授权已失效。':res.status===401?'会话已过期，请重新登录。':'暂时无法读取，请重试。');
+      return res.json();
+    };
+    function renderTabs(){
+      tabs.replaceChildren();
+      for(const [key,label] of [['summary','学习概览'],['security','账号安全'],['access','授权诊断'],['audit','访问记录']]){
+        const b=button(label,()=>show(key));b.setAttribute('aria-pressed',String(key===active||(key==='access'&&['words','notes','answers'].includes(active))));tabs.append(b);
+      }
+    }
+    function hideDetail(message){
+      job++;clearInterval(check);clearTimeout(expiryTimer);grant=null;active='access';renderTabs();
+      content.replaceChildren(safe('p',message),button('重新核对授权',()=>show('access')));
+    }
+    function watch(ttl){
+      clearInterval(check);clearTimeout(expiryTimer);
+      expiryTimer=setTimeout(()=>hideDetail('授权已过期。'),Math.max(0,ttl));
+      check=setInterval(async()=>{
+        if(checking||!alive())return;
+        checking=true;const current=job;
+        try{
+          const d=await api('check');
+          if(alive()&&current===job&&(!d.grant?.scopes.includes(active)||d.grant.expires!==grant?.expires))hideDetail('授权已变更，明细已清除。');
+        }catch{if(alive()&&current===job)hideDetail('未能核实授权，已清除明细。')}
+        finally{checking=false}
+      },4000);
+    }
+    function facts(items){
+      const box=block('div','person-facts');
+      for(const [title,value] of items){
+        const line=block();line.append(safe('small',title),safe('strong',value));box.append(line);
+      }
+      content.append(box);
+    }
+    function overview(d){
+      const l=d.learning,a=d.ai;
+      if(l){
+        const sum=k=>l.week.reduce((n,r)=>n+r[k],0),total=sum('total'),scored=sum('scored');
+        facts([['每日新词',l.newPerDay??'未设置'],['已开始 / 词库',l.started+' / '+l.words],['词义通过两次',l.meaningPassed+' 词'],
+          ['7 天练习',total+' 次'],['客观正确率',scored?percent(sum('correct'),scored):'暂无判分'],['自评忘记占比',percent(sum('again'),total)]]);
+        content.append(safe('h3','最近 7 天'),safe('p','按北京时间统计 · 已判分 '+scored+' 次 · 草稿 '+l.drafts+' 个','dim'));
+        const chart=block('div','week-bars'),max=Math.max(1,...l.week.map(x=>x.total));
+        for(const v of l.week){
+          const column=block(),bar=block('i');bar.style.height=(v.total?Math.max(5,72*v.total/max):2)+'px';
+          column.append(safe('b',v.total),bar,safe('small',v.date.slice(5).replace('-','/')));chart.append(column);
+        }
+        content.append(chart,safe('h3','按题型查看'));
+        if(!l.byType.length)content.append(safe('p','近 7 天尚无练习。','dim'));
+        for(const v of l.byType.sort((a,b)=>b.again/b.total-a.again/a.total)){
+          const line=block('div','person-line');
+          line.append(safe('b',activityTypes[v.type]||'其他'),safe('span',v.total+' 次'),safe('span','忘记 '+v.again+' 次'),safe('span',v.scored?'答对 '+v.correct+' / '+v.scored:'暂无判分'));content.append(line);
+        }
+      }else content.append(safe('p','尚未同步学习数据。'));
+      content.append(safe('h3','最近 7 天 · 平台 AI'));
+      const cost=Number(a.low)===Number(a.high)?'¥'+Number(a.low).toFixed(4):'¥'+Number(a.low).toFixed(4)+' – '+Number(a.high).toFixed(4);
+      facts([['已关联请求',a.calls+' 次'],['Token',a.tokens],['估算费用',a.measured?cost:'—']]);
+      content.append(safe('p','仅含新版登录后的平台调用。'+a.measured+' 次有用量，按 Flash 空闲至高峰价估算，实际以账单为准。','dim'));
+    }
+    function diagnostics(){
+      content.append(safe('h3','只读诊断'),safe('p',grant?'授权截至 '+stamp(grant.expires):'尚未获得授权','dim'));
+      const actions=block('div','person-tabs');
+      for(const k of ['words','notes','answers']){
+        const b=button(scopeLabels[k],()=>show(k));b.disabled=!grant?.scopes.includes(k);actions.append(b);
+      }
+      content.append(actions,safe('p','用户在「数据与设置 → 跨设备同步 → 诊断授权与访问记录」填写管理员账号 '+ownerSession.name+'，选择需要排查的范围。每次打开和翻页都将记录。'),button('刷新授权',()=>show('access')));
+    }
+    function details(d){
+      const nav=block('div','row'),prev=button('上一页',()=>show(active,page-1)),next=button('下一页',()=>show(active,page+1));
+      prev.disabled=!page;next.disabled=(page+1)*15>=d.total;
+      nav.append(prev,safe('small',scopeLabels[active]+' · '+(page+1)+' / '+Math.max(1,Math.ceil(d.total/15))),next);
+      content.append(nav,safe('p','只读 · 授权截至 '+stamp(d.grant.expires),'dim'));
+      if(!d.rows.length)content.append(safe('p','没有已同步的相关记录。'));
+      for(const item of d.rows){
+        const box=block('div','person-entry');box.append(safe('b',item.word||'未匹配单词'));
+        if(active==='answers')box.append(safe('p',item.answer||'未作答'),safe('small',[stamp(item.time),activityTypes[item.type],scoreLabel[item.rating],item.correct==null?'未判分':item.correct?'答对':'答错'].join(' · ')));
+        else box.append(safe('p',active==='notes'?item.note:[item.pos,item.meaning].filter(Boolean).join(' · ')));
+        content.append(box);
+      }
+    }
+    async function show(scope,index=0){
+      const seq=++job;clearInterval(check);clearTimeout(expiryTimer);active=scope;page=index;renderTabs();
+      content.replaceChildren(safe('p','正在核对…','dim'));content.scrollTop=0;
+      try{
+        if(scope==='security'){
+          content.replaceChildren(copy);
+          const info=row.security;
+          facts([['注册时间',stamp(row.registered)],['最近登录',stamp(row.last_login)],['最近同步',stamp(row.last_sync)],['最近改密',eventTime(info?.password_changed_at)],['30 天改密',info?info.changes_30d+' 次':'—'],['累计练习',row.events??'—']]);return;
+        }
+        const detail=['words','notes','answers'].includes(scope);
+        const d=scope==='summary'&&summary?summary:await api(detail?scope:scope==='access'?'check':'summary',index*15);
+        if(!alive()||seq!==job)return;
+        content.replaceChildren();grant=d.grant;
+        if(scope==='summary'){summary=d;overview(d)}
+        else if(scope==='access')diagnostics();
+        else if(scope==='audit'){
+          content.append(safe('h3','最近 50 次操作'));
+          for(const e of d.events)content.append(safe('p',stamp(e.at)+' · '+e.actor+' · '+({grant:'授权',revoke:'撤销授权',view:'查看'}[e.action]||'操作')+' '+e.scope.split(',').map(k=>scopeLabels[k]).join('、')));
+        }else if(document.hidden||!grant?.scopes.includes(scope)||grant.expires<=d.now)hideDetail('已隐藏明细，请重新核对。');
+        else{details(d);watch(grant.expires-d.now)}
+      }catch(e){if(alive()&&seq===job)hideDetail(e.message)}
+    }
+    show('summary');
+  }
   function draw(view){
     const state=cache[view],rows=state.rows;
     const admin=view==='people',q=el(admin?'filter-people':'search').value.trim().toLowerCase();
-    const hits=q?rows.filter(r=>r.searchKey.includes(q)):rows;
+    const filter=admin?el('activity-filter').value:'';
+    const hits=rows.filter(r=>(!q||r.searchKey.includes(q))&&(!filter||(filter==='today'?r.today>0:filter==='quiet'?!r.days7:r.consent_until>Date.now())));
     const pages=Math.max(1,Math.ceil(hits.length/limit));const page=state.page=Math.min(pages-1,Math.max(0,state.page));
     text(admin?'upage':'wpage',hits.length+' 条 · 第 '+(page+1)+' / '+pages+' 页');
     el(admin?'up':'wp').disabled=page===0;el(admin?'down':'wn').disabled=page+1>=pages;
@@ -151,7 +286,7 @@
       if(admin){
         const tr=document.createElement('tr'),activity=safe('td','');
         activity.append(safe('span',row.days7==null?'无记录':row.days7+' 天','pill '+(row.days7>=4?'hot':row.days7?'warm':'')));
-        tr.tabIndex=0;
+        tr.tabIndex=0;tr.setAttribute('aria-label','查看 '+row.username+' 的详情');
         const info=row.security;
         if(security){
           const cells=info?[info.blocked_until?'限制至 '+stamp(info.blocked_until):'无限制',eventTime(info.last_login),eventTime(info.password_changed_at),
@@ -159,6 +294,7 @@
           tr.append(...[row.username,...cells,'›'].map(v=>safe('td',v)));
         }else tr.append(safe('td',row.username),activity,...[stamp(row.last_practice),row.today,row.events7,row.words,row.generated,stamp(row.last_sync),'›'].map(v=>safe('td',v)));
         tr.onclick=()=>{
+          if(direct)return openAccount(row);
           el('dialog').dataset.account='1';text('dtitle',row.username);el('body').replaceChildren();
           for(const [k,v] of [['注册时间',stamp(row.registered)],['最近登录',stamp(row.last_login)],
             ...(info?[['最近改密',eventTime(info.password_changed_at)],['近 30 天改密',info.changes_30d+' 次'],['最近重置请求',eventTime(info.reset_requested_at)],['登录限制',info.blocked_until?'至 '+stamp(info.blocked_until):'无限制']]:[]),
@@ -166,7 +302,9 @@
             const p=safe('p','','row');p.append(safe('span',k,'dim'),safe('strong',v));el('body').append(p)
           }
           el('dialog').showModal();
-        };tr.onkeydown=e=>{if(e.key==='Enter')tr.click()};list.append(tr);continue;
+        };
+        if(row.consent_until>Date.now())tr.firstChild.append(safe('span','已授权','allowed-tag'));
+        tr.onkeydown=e=>{if(e.key==='Enter')tr.click()};list.append(tr);continue;
       }
       const d=visible.get(row.ids.join(','))||makeWord(row);
       if(list.children[cursor]!==d)list.insertBefore(d,list.children[cursor]||null);
@@ -314,7 +452,7 @@
   el('refresh-ai').onclick=()=>loadAI(true);
   el('leave-ai').onclick=()=>leave();
   window.wordView=view=>{
-    mode=view;
+    if(view!==mode)stopAccount();mode=view;
     if(!['words','people','reports','ai'].includes(view))return;
     returnTo=mode;
     if(mode!=='words'&&!session){
@@ -324,6 +462,7 @@
     if(view==='ai')return loadAI();
     if(session){text('source-name',direct?'正式库 · 全部单词':'旧库 · 全部单词');load(view)}
   };
+  el('activity-filter').onchange=()=>{cache.people.page=0;draw('people')};
   el('signout').onclick=el('leave-people').onclick=()=>leave();
   for(const view of Object.keys(ttl))el(refreshId[view]).onclick=()=>load(view,true);
   for(const [view,input,prev,next] of [['words','search','wp','wn'],['people','filter-people','up','down']]){

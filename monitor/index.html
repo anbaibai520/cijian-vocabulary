@@ -4,7 +4,7 @@
 <link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/monitor.css">
 <link rel="stylesheet" href="/vocabulary.css"><title>词间 · 后端监控</title>
 <header><div class="wrap top"><img src="/mark.svg" alt="" width="35"><b>词间</b><span class="bar"></span>后端监控
-<nav><button aria-selected="true" data-tab="home">运行概览</button><button data-tab="words">总词库</button><button data-tab="people">用户分析</button><button data-tab="ai">AI 管理</button><button data-tab="reports">报错与纠错</button><button data-tab="events">异常记录</button></nav>
+<nav><button aria-selected="true" data-tab="home">运行概览</button><button data-tab="words">总词库</button><button data-tab="people">用户管理</button><button data-tab="ai">AI 管理</button><button data-tab="reports">报错与纠错</button><button data-tab="events">异常记录</button></nav>
 <button class="plain" id="settings">监控设置</button></div></header>
 <main class="wrap">
 <div id="alert" role="status" hidden></div>
@@ -39,13 +39,13 @@
 <p class="dim">学习者在「数据与设置 → 平台 AI 与额度」填写试用码。生成和核验分开计次，失败占次数，命中缓存不扣次数。个人密钥的用量请在 DeepSeek 查看。</p>
 </article></section>
 <section id="people" hidden>
-<div class="row controls-v"><h1>用户分析</h1><div class="controls"><button id="load-people">刷新统计</button><button id="leave-people">退出并清除</button></div></div>
+<div class="row controls-v"><h1>用户管理中心</h1><div class="controls"><button id="load-people">刷新统计</button><button id="leave-people">退出并清除</button></div></div>
 <div class="metrics" id="numbers"></div>
-<article><div class="row panel"><div class="controls" id="people-switch"><button id="activity-view" aria-pressed="true">活跃度</button><button id="security-view" aria-pressed="false">账号安全</button></div><input id="filter-people" placeholder="搜索用户名" autocomplete="off" aria-label="搜索用户名"></div>
+<article><div class="row panel"><div class="controls" id="people-switch"><button id="activity-view" aria-pressed="true">活跃度</button><button id="security-view" aria-pressed="false">账号安全</button></div><div class="controls"><select aria-label="按活跃状态筛选" id="activity-filter"><option value="">全部用户</option><option value="today">今日已练习</option><option value="quiet">7 天未练习</option><option value="allowed">诊断授权中</option></select><input id="filter-people" placeholder="搜索用户名" autocomplete="off" aria-label="搜索用户名"></div></div>
 <p id="people-status" role="status"></p>
 <div class="scroll"><table id="accounts"><thead><tr id="active-columns"><th>用户名</th><th>近 7 天活跃</th><th>最近练习</th><th>今日练习</th><th>近 7 天练习</th><th>词库量</th><th>生成记录</th><th>最近同步</th><th></th></tr><tr id="security-columns" hidden><th>用户名</th><th>登录限制</th><th>最近登录</th><th>最近改密</th><th>近 30 天改密</th><th>最近重置请求</th><th></th></tr></thead><tbody id="account-list"></tbody></table></div>
 <div class="row panel"><button id="up">上一页</button><small id="upage"></small><button id="down">下一页</button></div></article>
-<p id="security-note" class="dim" hidden>仅显示认证服务保留的事件。无记录不代表从未改密。重置请求不等于已修改密码。</p><p id="activity-note" class="dim">以北京时间统计已同步的练习记录。同一天有一次练习即算活跃。未同步的数据以 — 表示。点击用户名可查看注册和登录时间等详情。</p></section>
+<p id="security-note" class="dim" hidden>仅显示认证服务保留的事件。无记录不代表从未改密。重置请求不等于已修改密码。</p><p id="activity-note" class="dim">以北京时间统计已同步的练习记录。同一天有一次练习即算活跃。未同步的数据以 — 表示。点击用户名查看学习趋势与授权范围。</p></section>
 <section id="reports" hidden>
 <div class="row controls-v"><h1>报错与纠错</h1><div class="controls"><button id="refresh-reports">刷新工单</button><button id="leave-reports">退出并清除</button></div></div>
 <article><div class="row panel"><h2 id="ticket-count">题目反馈</h2><select id="ticket-filter" aria-label="处理状态"><option value="pending">待处理</option><option value="corrected">已给出纠正</option><option value="explained">已解释</option><option value="">全部</option></select></div><p id="report-status" role="status"></p><div id="ticket-list"></div></article>
@@ -53,5 +53,5 @@
 <section id="events" hidden><article><div class="row panel"><h2>近 7 天异常检测</h2><a href="/api/export" download>导出全部记录 ↓</a></div><div id="logs"></div><div class="row panel"><button id="prev">上一页</button><span class="dim" id="page"></span><button id="next">下一页</button></div></article></section>
 <footer>仅限本机访问 · 自动监控不读取词条，手动查看的内容不进入检测记录。</footer>
 </main>
-<dialog id="dialog"><div class="row"><h2 id="dtitle"></h2><button class="plain" aria-label="关闭" id="close">×</button></div><div id="body"></div></dialog>
+<dialog id="dialog" aria-labelledby="dtitle"><div class="row"><h2 id="dtitle"></h2><button class="plain" aria-label="关闭" id="close">×</button></div><div id="body"></div></dialog>
 <script src="/independent.js"></script><script src="/monitor.js"></script><script src="/vocabulary.js"></script></html>

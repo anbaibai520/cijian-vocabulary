@@ -12,7 +12,7 @@ async function fixture(t){
   const db=new DatabaseSync(':memory:');t.after(()=>db.close());
   db.exec(require('node:fs').readFileSync(require.resolve('../cloud/schema.sql'),'utf8'));
   const prepare=(sql,args=[])=>({bind:(...values)=>prepare(sql,values),first:()=>db.prepare(sql).get(...args),
-    all:()=>({results:db.prepare(sql).all(...args)}),run:()=>({meta:db.prepare(sql).run(...args)})});
+    all:()=>({results:db.prepare(sql).all(...args)}),run:()=>/^SELECT/.test(sql)?{results:db.prepare(sql).all(...args)}:{meta:db.prepare(sql).run(...args)}});
   const DB={prepare,async batch(stmts){db.exec('BEGIN');try{const out=stmts.map(s=>s.run());db.exec('COMMIT');return out}catch(e){db.exec('ROLLBACK');throw e}}};
   const env={DB,ALLOWED_ORIGIN:'https://anbaibai520.github.io',LIBRARY_URL:project.url,LIBRARY_PUBLISHABLE:project.anonKey,
     RESERVED_NAMES:hash('cijian-claim:legacy')};
@@ -96,4 +96,65 @@ test('导入事务失败保留原库，无空账号，不自动改成注册',asy
   await assert.rejects(a.sync.signIn('legacy','test-password'));
   assert.equal(db.prepare('select count(*) n from v2_accounts').get().n,0);
   assert.equal(db.prepare('select count(*) n from v2_sessions').get().n,0);
+});
+
+test('用户中心隔离统计和明细，按范围授权、翻页复核、撤销、过期、改密和审计',async t=>{
+  const {make,db}=await fixture(t),admin=make(),user=make(),other=make();
+  await admin.sync.signIn('legacy','test-password');
+  await user.sync.signUp('student','test-password');
+  await other.sync.signUp('another','test-password');
+  const state=demo();state.words[0].personal='私人笔记';
+  state.logs=[true,false,undefined].map((correct,i)=>({wordId:state.words[0].id,type:'meaning',rating:i?'again':'good',time:Date.now()-i,answer:'答案内容',correct}));
+  await user.sync.uploadLocal(state);
+  const read=(scope,who=admin,name='student',offset=0)=>who.send('/admin/person',{method:'POST',body:JSON.stringify({scope,name,offset})});
+  const grant=scopes=>user.sync.support({admin:'legacy',action:'grant',scopes});
+  assert.equal((await read('summary',other)).status,403);
+  assert.equal((await read('notes')).status,403);
+  const summary=await (await read('summary')).json();
+  assert.equal(summary.learning.byType[0].scored,2);assert.equal(summary.learning.byType[0].correct,1);
+  assert.equal(summary.learning.byType[0].again,2);
+  assert.ok(!/retain|私人笔记|答案内容|verifier|tombstones/.test(JSON.stringify(summary)));
+  await assert.rejects(grant(['bad']));
+  await assert.rejects(user.sync.support({action:'grant',admin:'another',scopes:['notes']}));
+  const permission=await grant(['words']);
+  assert.equal(permission.grant.expires-permission.now<=900000,true);
+  const words=await (await read('words')).json();
+  assert.deepEqual(words.rows,[{word:'retain',pos:'',meaning:'保留'}]);
+  assert.equal((await read('notes')).status,403);
+  assert.equal((await read('answers')).status,403);
+  assert.equal((await read('words',admin,'another')).status,403);
+  assert.equal((await read('words',other)).status,403);
+  const audit=await user.sync.support();
+  assert.equal(audit.events[0].actor,'legacy');assert.equal(audit.events[0].scope,'words');
+  assert.ok(!JSON.stringify(audit).includes('retain'));
+  await user.sync.support({action:'revoke'});
+  assert.equal((await read('words',admin,'student',15)).status,403);
+  await grant(['notes','answers']);
+  assert.equal((await (await read('notes')).json()).rows[0].note,'私人笔记');
+  assert.equal((await (await read('answers')).json()).rows[0].answer,'答案内容');
+  assert.equal((await read('words')).status,403);
+  db.exec('UPDATE v2_consent SET expires=0');
+  assert.equal((await read('notes')).status,403);
+  await grant(['notes']);await user.sync.changePassword('changed');
+  assert.equal((await read('notes')).status,403);
+  assert.equal((await other.sync.support()).events.length,0);
+});
+test('用户 AI 统计仅关联已验证会话，缓存命中不计费',async t=>{
+  const {make,db,worker,env}=await fixture(t);
+  const admin=make(),user=make();
+  await admin.sync.signIn('legacy','test-password');
+  await user.sync.signUp('student','test-password');
+  const trial='cj_'+'b'.repeat(64);
+  const token=JSON.parse(user.memory.get('wordspace-supabase-session-v1')).access_token;
+  db.prepare('INSERT INTO seats(id,label) VALUES(?,?)').run(hash(trial),'test');
+  db.exec('UPDATE policy SET enabled=1');
+  env.DEEPSEEK_KEY='mock-key';
+  global.fetch.mock.mockImplementation(async()=>Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({word:'retain',senses:[{meaning:'保留',pos:'verb',definition:'Keep.'}]})}}],usage:{prompt_tokens:100,prompt_cache_hit_tokens:50,completion_tokens:200}}));
+  const run=s=>worker.fetch(new Request('https://example.test/generate',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+trial,'X-Cijian-Session':s},body:JSON.stringify({word:'retain',verify:false})}),env);
+  assert.equal((await run('fake')).status,401);
+  assert.equal((await run(token)).status,200);
+  assert.equal((await (await run(token)).json()).cacheHit,true);
+  const {ai}=await (await admin.send('/admin/person',{method:'POST',body:JSON.stringify({name:'student'})})).json();
+  assert.equal(ai.calls,1);assert.equal(ai.tokens,300);
+  assert.equal(ai.low,0.000851);assert.equal(ai.high,0.001702);
 });

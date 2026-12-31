@@ -1,5 +1,10 @@
 // 正式数据与 30 天缓存分表，清理副本不会删除主数据。DDL 可重复执行。
 export const schema=[
+ 'CREATE TABLE IF NOT EXISTS v2_consent(owner TEXT PRIMARY KEY,admin TEXT,scopes TEXT,expires INTEGER)',
+ 'CREATE TABLE IF NOT EXISTS v2_access(event TEXT PRIMARY KEY,owner TEXT,actor TEXT,action TEXT,scope TEXT,at INTEGER)',
+ 'CREATE INDEX IF NOT EXISTS v2_access_user ON v2_access(owner,at)',
+ 'CREATE TABLE IF NOT EXISTS v2_ai(callid TEXT PRIMARY KEY,owner TEXT,low REAL,high REAL,at INTEGER)',
+ 'CREATE INDEX IF NOT EXISTS v2_ai_user ON v2_ai(owner,at)',
  'CREATE TABLE IF NOT EXISTS v2_reserved(digest TEXT PRIMARY KEY)',
  'CREATE TABLE IF NOT EXISTS v2_accounts(id TEXT PRIMARY KEY,name TEXT UNIQUE NOT NULL,salt TEXT NOT NULL,verifier TEXT NOT NULL,admin INTEGER NOT NULL DEFAULT 0,registered TEXT NOT NULL,last_login TEXT,changed TEXT)',
  'CREATE TABLE IF NOT EXISTS v2_sessions(digest TEXT PRIMARY KEY,owner TEXT NOT NULL,expires INTEGER NOT NULL)',
@@ -24,7 +29,7 @@ export async function ready(db,reserved=''){
 }
 export async function clean(db,now,reserved){
   await ready(db,reserved);
-  await db.batch(['DELETE FROM v2_sessions WHERE expires<=?','DELETE FROM v2_limits WHERE until_ms<=?',
+  await db.batch(['DELETE FROM v2_consent WHERE expires<=?','DELETE FROM v2_access WHERE at<?-7776000000','DELETE FROM v2_ai WHERE at<?-2678400000','DELETE FROM v2_sessions WHERE expires<=?','DELETE FROM v2_limits WHERE until_ms<=?',
     'DELETE FROM v2_changes WHERE at<?-2592000000','DELETE FROM v2_history WHERE saved<?-604800000']
     .map(s=>db.prepare(s).bind(now)));
 }

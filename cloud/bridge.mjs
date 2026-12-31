@@ -1,7 +1,7 @@
 // 登录仍由 Supabase 完成。Worker 只接受短时凭证，禁止由客户端指定目标用户。
 // 同步副本只复制既有学习结构，不在服务器上重新排课或重建词条 ID。
 const wordFields=new Set('word meaning phonetic pos definition example exampleTranslation personal family collocations synonyms source tags morphologyPrompt morphologyAnswer synonymPrompt synonymAnswer transferPrompt transferAnswer collection synonymExplanation synonymExplanationKey id createdAt updatedAt introducedAt draft'.split(' '));
-const logFields=new Set('wordId type rating time elapsed answer usedHint'.split(' '));
+const logFields=new Set('wordId type rating time elapsed answer usedHint correct'.split(' '));
 function pick(value,fields){
   return Object.fromEntries(Object.entries(value).filter(([k,v])=>fields.has(k)&&(v===null||typeof v==='string'||typeof v==='boolean'||typeof v==='number')));
 }

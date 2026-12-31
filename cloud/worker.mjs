@@ -1,6 +1,6 @@
 // D1 试用服务。部署者通过 D1 控制台发放权限，客户端没有管理接口。
 import {independent} from './independent.mjs';
-import {clean} from './store.mjs';
+import {clean,ready} from './store.mjs';
 import {bridge,cleanSnapshots} from './bridge.mjs';
 import {library} from './library.mjs';
 import proxy from '../ai-proxy.cjs';
@@ -46,7 +46,7 @@ async function handle(req,env){
   if(origin&&origin!==allowedOrigin)return reply({error:'来源未授权'},403);
   if(origin)headers['Access-Control-Allow-Origin']=origin;
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,
-    'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type'}});
+    'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type, X-Cijian-Session'}});
   if((path==='/snapshot'&&req.method==='GET')||(path==='/snapshot/refresh'&&req.method==='POST')||(path==='/admin/usage'&&req.method==='GET')){
     const config={DB:env.DB,LIBRARY_URL:env.LIBRARY_URL,LIBRARY_PUBLISHABLE:env.LIBRARY_PUBLISHABLE,DEEPSEEK_KEY:env.DEEPSEEK_KEY};
     return bridge(req,config,reply,path==='/admin/usage'?'usage':'snapshot',dayOf(Date.now()));
@@ -59,6 +59,14 @@ async function handle(req,env){
   if(!(path==='/usage'&&req.method==='GET'||path==='/generate'&&req.method==='POST'))return reply({error:'无此接口'},404);
   const code=/^Bearer (cj_[a-f0-9]{64})$/.exec(req.headers.get('Authorization')||'')?.[1];
   if(!code)return reply({error:'请先填写试用码'},401);
+  let viewer=null;
+  const auth=req.headers.get('X-Cijian-Session');
+  if(auth&&path==='/generate'){
+    if(!/^cj2_[a-f0-9]{64}$/.test(auth))return reply({error:'请重新登录'},401);
+    await ready(env.DB,env.RESERVED_NAMES);
+    viewer=await env.DB.prepare('SELECT owner FROM v2_sessions WHERE digest=? AND expires>?').bind(await hash(auth),Date.now()).first();
+    if(!viewer)return reply({error:'登录已过期，请重新登录'},401);
+  }
   const seat=await hash(code),now=Date.now(),day=dayOf(now);
   const stmt=(sql,...args)=>env.DB.prepare(sql).bind(...args);
   const account=await stmt(`SELECT s.daily_calls AS allowance,p.enabled,p.features,
@@ -107,14 +115,23 @@ async function handle(req,env){
   let tokens=null;
   const record=state=>stmt('UPDATE calls SET state=?,input_tokens=?,output_tokens=? WHERE id=?',
       state,tokens?.prompt_tokens??null,tokens?.completion_tokens??null,id);
+  // DeepSeek Flash 百万 Token 价。按命中量估计空闲至高峰范围，不计无法取得用量的请求。
+  const attribution=()=>{
+    if(!viewer)return [];
+    const input=tokens?.prompt_tokens||0,out=tokens?.completion_tokens||0;
+    const hit=Math.min(input,tokens?.prompt_cache_hit_tokens??input);
+    const low=(hit*.02+(input-hit)+4*out)/1000000;
+    const high=((tokens?.prompt_cache_hit_tokens==null?input:hit*.02+input-hit)+4*out)*2/1000000;
+    return [stmt('INSERT INTO v2_ai VALUES(?,?,?,?,?)',id,viewer.owner,low,high,now)];
+  };
   let output;
   try{
     output=await proxy.generate(input,{key:env.DEEPSEEK_KEY,model:'deepseek-flash',onUsage:usage=>{tokens=usage;}});
   }catch{
-    await env.DB.batch([record('failed'),unlock]);
+    await env.DB.batch([record('failed'),...attribution(),unlock]);
     return reply({error:'生成失败或格式未通过检查，本次已计入请求上限'},502);
   }
-  await env.DB.batch([record('ok'),stmt('UPDATE results SET value=?,expires=? WHERE id=? AND owner=?',
+  await env.DB.batch([record('ok'),...attribution(),stmt('UPDATE results SET value=?,expires=? WHERE id=? AND owner=?',
     JSON.stringify(output),feature==='synonyms'?now:now+(shared?30:1)*86400000,key,id)]);
   return reply({...output,cacheHit:false});
 }
