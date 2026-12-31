@@ -14,19 +14,19 @@ window.VocabContentEditor=class {
   async examples(){return this.run(async word=>{const query=new URLSearchParams({lang:'eng',q:word,sort:'relevance',limit:'15',is_unapproved:'no',is_orphan:'no',license:'CC BY 2.0 FR,CC0 1.0'});const response=await fetch('https://api.tatoeba.org/v1/sentences?'+query,{signal:AbortSignal.timeout(15000)});if(!response.ok)throw new Error('Tatoeba 例句服务暂不可用。');return window.VocabContentKit.parseTatoeba(await response.json(),word);});}
   offline(){const row=window.VocabContentBank[this.word().toLowerCase()];this.preview(row?[row]:[]);}
   cacheId(input){return JSON.stringify([input.word.trim().toLowerCase(),input.meaning.trim(),input.context.trim()]);}
-  cached(input){try{const data=JSON.parse(localStorage.getItem(this.cacheKey)||'{}'),entry=data[this.cacheId(input)];if(!entry||!Array.isArray(entry.rows))return null;const K=window.VocabContentKit,rows=entry.rows.map(row=>{const fields=K.fields(row);if(!fields.meaning||!fields.pos||!fields.definition)throw new Error('缓存候选不完整');return {...fields,references:[{label:'DeepSeek 生成候选 · 本机缓存 · 用户审核后采用',url:'https://api-docs.deepseek.com/',license:'AI生成内容，非词典原文；请核对准确性'}]};});return {rows,time:Number(entry.time)||0};}catch{return null;}}
+  cached(input){try{const data=JSON.parse((globalThis.VocabProfile||localStorage).getItem(this.cacheKey)||'{}'),entry=data[this.cacheId(input)];if(!entry||!Array.isArray(entry.rows))return null;const K=window.VocabContentKit,rows=entry.rows.map(row=>{const fields=K.fields(row);if(!fields.meaning||!fields.pos||!fields.definition)throw new Error('缓存候选不完整');return {...fields,references:[{label:'DeepSeek 生成候选 · 本机缓存 · 用户审核后采用',url:'https://api-docs.deepseek.com/',license:'AI生成内容，非词典原文；请核对准确性'}]};});return {rows,time:Number(entry.time)||0};}catch{return null;}}
   saveCache(input,rows){
     try{
-      const data=JSON.parse(localStorage.getItem(this.cacheKey)||'{}'),id=this.cacheId(input);
+      const data=JSON.parse((globalThis.VocabProfile||localStorage).getItem(this.cacheKey)||'{}'),id=this.cacheId(input);
       data[id]={time:Date.now(),rows:rows.map(row=>window.VocabContentKit.fields(row))};
       const ordered=Object.entries(data).sort((a,b)=>Number(b[1]?.time||0)-Number(a[1]?.time||0));
-      localStorage.setItem(this.cacheKey,JSON.stringify(Object.fromEntries(ordered)));
+      (globalThis.VocabProfile||localStorage).setItem(this.cacheKey,JSON.stringify(Object.fromEntries(ordered)));
     }catch{return false;}
     try{window.CijianGeneratedVocabulary?.queue(input,rows);}catch{/* 本机缓存已保存，云端归集可稍后补传。 */}
     return true;
   }
   backfillGenerated(){
-    const cache=JSON.parse(localStorage.getItem(this.cacheKey)||'{}');let count=0;
+    const cache=JSON.parse((globalThis.VocabProfile||localStorage).getItem(this.cacheKey)||'{}');let count=0;
     for(const [key,entry] of Object.entries(cache)){
       try{const [word,meaning,context]=JSON.parse(key),input=window.VocabContentKit.request(word,meaning,context);if(window.CijianGeneratedVocabulary?.queue(input,entry.rows))count++;}catch{}
     }
@@ -77,12 +77,12 @@ window.VocabContentEditor=class {
       if(context.length>2000){reasons.push('候选 '+(index+1)+' 内容超长');continue;}
       const input=K.request(word.word,word.meaning||'',context),key='cijian-ai-review-v4:'+this.cacheId(input);
       let review;
-      try{const stored=localStorage.getItem(key);if(stored)review=K.validateReview(stored,word.word);}catch{}
+      try{const stored=(globalThis.VocabProfile||localStorage).getItem(key);if(stored)review=K.validateReview(stored,word.word);}catch{}
       if(!review){
         const {result}=await this.requestAI(input,true,true);
         review=K.validateReview(result,word.word);
         if(review.index>0)throw new Error('核验返回了不存在的候选。');
-        try{localStorage.setItem(key,JSON.stringify({...review,word:word.word}));}catch{}
+        try{(globalThis.VocabProfile||localStorage).setItem(key,JSON.stringify({...review,word:word.word}));}catch{}
       }
       if(review.index===0)return {...review,index,exactExampleIncluded};
       reasons.push(review.reason||'候选 '+(index+1)+' 未通过核验');
@@ -145,17 +145,17 @@ window.VocabContentEditor=class {
     const K=window.VocabContentKit,context=JSON.stringify({translationOnly:true,existingExample:word.example});
     if(context.length>2000)throw new Error('原句过长，请缩短后重试。');
     const input=K.request(word.word,word.meaning||'',context),key='cijian-ai-translation-v1:'+this.cacheId(input);
-    try{const translation=localStorage.getItem(key);if(translation)return translation;}catch{}
+    try{const translation=(globalThis.VocabProfile||localStorage).getItem(key);if(translation)return translation;}catch{}
     const {result}=await this.requestAI(input,true,true);
     const review=K.validateReview(result,word.word);
     if(review.index!==0||!review.translation)throw new Error(review.reason||'未返回完整译文。');
-    try{localStorage.setItem(key,review.translation);}catch{}
+    try{(globalThis.VocabProfile||localStorage).setItem(key,review.translation);}catch{}
     return review.translation;
   }
   async explainQuestion(word){
     const K=window.VocabContentKit,key='cijian-ai-explanation-v2:'+K.explanationKey(word);
     if(!word.synonymPrompt||!word.synonymAnswer)throw new Error('请先补充辨析题干和参考答案。');
-    try{const saved=localStorage.getItem(key);if(saved&&saved.length<=4000)return saved;}catch{}
+    try{const saved=(globalThis.VocabProfile||localStorage).getItem(key);if(saved&&saved.length<=4000)return saved;}catch{}
     this.explanationJobs??=new Map();
     if(this.explanationJobs.has(key))return this.explanationJobs.get(key);
     const task=(async()=>{
@@ -166,7 +166,7 @@ window.VocabContentEditor=class {
       const heading={ambiguous:'本题可能存在歧义：',incorrect:'本题参考答案可能有误：',unverified:'AI 未返回答案核对结论。'}[parsed.verdict]||'';
       const explanation=heading?heading+parsed.reason+'\n\n'+parsed.explanation:parsed.explanation;
       if(explanation.length>4000)throw new Error('解析过长，请重试。');
-      try{localStorage.setItem(key,explanation);}catch{}
+      try{(globalThis.VocabProfile||localStorage).setItem(key,explanation);}catch{}
       return explanation;
     })();
     this.explanationJobs.set(key,task);
@@ -176,12 +176,12 @@ window.VocabContentEditor=class {
     const K=window.VocabContentKit,context=JSON.stringify({questionAudit:true,type,...question,issue:issue.trim()});
     if(context.length>2000)throw new Error('题干和问题说明合计过长，请缩短问题说明后重试。');
     const input=K.request(word.word,word.meaning||'',context),key='cijian-question-audit-v1:'+this.cacheId(input);
-    try{const saved=localStorage.getItem(key);if(saved)return K.validateExplanation(saved,word.word);}catch{}
+    try{const saved=(globalThis.VocabProfile||localStorage).getItem(key);if(saved)return K.validateExplanation(saved,word.word);}catch{}
     this.auditJobs??=new Map();
     if(this.auditJobs.has(key))return this.auditJobs.get(key);
     const task=(async()=>{
       const {result}=await this.requestAI(input,true,true),audit=K.validateExplanation(result,word.word);
-      try{localStorage.setItem(key,JSON.stringify({...audit,word:word.word}));}catch{}
+      try{(globalThis.VocabProfile||localStorage).setItem(key,JSON.stringify({...audit,word:word.word}));}catch{}
       return audit;
     })();
     this.auditJobs.set(key,task);
@@ -236,7 +236,7 @@ window.VocabContentEditor=class {
   }
   platformSettings(){
     try{
-      const value=JSON.parse(localStorage.getItem('cijian-ai-trial-v1'));
+      const value=JSON.parse((globalThis.VocabProfile||localStorage).getItem('cijian-ai-trial-v1'));
       if(value&&['off','ask','manual'].includes(value.mode)&&/^cj_[a-f0-9]{64}$/.test(value.code))return value;
     }catch{}
     return {mode:'off',code:''};
@@ -278,7 +278,7 @@ window.VocabContentEditor=class {
     form.elements.code.value=config.code;form.elements.mode.value=config.mode;
     if(!window.CijianWorkerUrl)status.textContent='平台服务待开通。本地学习可正常使用。';
     form.querySelector('.icon-button').onclick=()=>dialog.close();
-    form.querySelector('[data-forget]').onclick=()=>{localStorage.removeItem('cijian-ai-trial-v1');dialog.close();};
+    form.querySelector('[data-forget]').onclick=()=>{(globalThis.VocabProfile||localStorage).removeItem('cijian-ai-trial-v1');dialog.close();};
     form.querySelector('[data-usage]').onclick=async()=>{
       if(form.elements.code.value.trim()!==this.platformSettings().code){status.textContent='请先保存新的试用码。';return;}
       status.textContent='正在查询…';
@@ -291,7 +291,7 @@ window.VocabContentEditor=class {
       e.preventDefault();
       const mode=form.elements.mode.value,code=form.elements.code.value.trim();
       if((code||mode!=='off')&&!/^cj_[a-f0-9]{64}$/.test(code)){status.textContent='请输入有效的个人试用码。';return;}
-      try{localStorage.setItem('cijian-ai-trial-v1',JSON.stringify({mode,code}));dialog.close();}
+      try{(globalThis.VocabProfile||localStorage).setItem('cijian-ai-trial-v1',JSON.stringify({mode,code}));dialog.close();}
       catch{status.textContent='浏览器未能保存设置。';}
     };
     dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();

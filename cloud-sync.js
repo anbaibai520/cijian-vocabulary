@@ -13,8 +13,10 @@
   const CONFIG_KEY='wordspace-supabase-config-v1',SESSION_KEY='wordspace-supabase-session-v1',META_KEY='wordspace-supabase-meta-v1';
   const TABLE='learning_states';
   const emptyMeta=()=>({deviceId:C?.uid?.()||`device-${Date.now()}`,lastRevision:'',dirty:false,lastSeenAt:0,lastError:'',localChangedAt:0,tombstones:{}});
-  const read=(key,fallback)=>{try{const raw=storage?.getItem(key);return raw?JSON.parse(raw):fallback;}catch{return fallback;}};
-  const write=(key,value)=>{try{storage?.setItem(key,JSON.stringify(value));return true;}catch{return false;}};
+  const profile=globalThis.VocabProfile;
+  const scoped=key=>profile&&(key===META_KEY||key==='cijian-generated-vocabulary-v1')?profile.key(key):key;
+  const read=(key,fallback)=>{try{const raw=storage?.getItem(scoped(key));return raw?JSON.parse(raw):fallback;}catch{return fallback;}};
+  const write=(key,value)=>{try{storage?.setItem(scoped(key),JSON.stringify(value));return true;}catch{return false;}};
   const cleanUrl=value=>{
     const url=new URL(String(value||'').trim());
     if(url.protocol!=='https:'||url.username||url.password)throw new Error('请输入不含账号密码的 HTTPS 项目地址。');
@@ -33,14 +35,32 @@
   function merge(local,remote,tombstones={}){
     // 同一个英文词取 updatedAt 较晚的版本，并把两台设备不同的词 ID 映射到保留项，
     // 防止合并重复词时连带丢掉另一台设备的练习日志。
+    // 分题型独立合并。答题时间比整词 updatedAt 更精确，避免拼写覆盖词义。
+    const last=new Map();
+    for(const source of [local,remote]){
+      const times=new Map();
+      for(const l of source.logs){const k=l.wordId+':'+l.type;times.set(k,Math.max(times.get(k)||0,l.time));}
+      for(const word of source.words)last.set(word,times);
+    }
+    function combine(a,b){
+      // 用户主动重置成待安排时，不能从另一设备复活旧进度。
+      if(a.introducedAt===null&&a.updatedAt>b.updatedAt&&!Object.values(a.review||{}).some(r=>r.attempts))return a;
+      const review={...a.review};
+      for(const [type,r] of Object.entries(b.review||{})){
+        const at=last.get(a).get(a.id+':'+type)||0,bt=last.get(b).get(b.id+':'+type)||0;
+        if(!review[type]||bt>at||(bt===at&&r.attempts>review[type].attempts))review[type]=r;
+      }
+      const first=[a.introducedAt,b.introducedAt].filter(Number.isFinite);
+      return {...a,review,introducedAt:first.length?Math.min(...first):a.introducedAt};
+    }
     const byWord=new Map(),idMap=new Map();
     for(const word of [...remote.words,...local.words]){
       const key=C.key(word.word),previous=byWord.get(key),deletedAt=Number(tombstones[key]||0),changedAt=Number(word.updatedAt||word.createdAt||0);
       if(deletedAt>=changedAt)continue;
       if(!previous||changedAt>=Number(previous.updatedAt||previous.createdAt||0)){
         if(previous)idMap.set(previous.id,word.id);
-        byWord.set(key,word);
-      }else idMap.set(word.id,previous.id);
+        byWord.set(key,previous?combine(word,previous):word);
+      }else {idMap.set(word.id,previous.id);byWord.set(key,combine(previous,word));}
     }
     const wordIds=new Set([...byWord.values()].map(word=>word.id)),logs=[],seen=new Set();
     for(const row of [...remote.logs,...local.logs]){
@@ -61,19 +81,19 @@
     let config=builtIn||storedConfig,session=read(SESSION_KEY,null),meta={...emptyMeta(),...read(META_KEY,{})},timer=null,busy=false,syncing=null,lastLocalWords=new Map();
     if(builtIn)write(CONFIG_KEY,builtIn);
     const needsMove=direct&&session&&!/^cj2_[0-9a-f]{64}$/.test(session.access_token);
-    if(needsMove){session=null;write(SESSION_KEY,null)}
+    if(needsMove){session=null;write(SESSION_KEY,null);if(profile?.changed())profile.restart();}
     if(configChanged){session=null;write(SESSION_KEY,null);meta={...emptyMeta(),deviceId:meta.deviceId,tombstones:meta.tombstones||{}};write(META_KEY,meta);}
     if(!meta.tombstones||typeof meta.tombstones!=='object'||Array.isArray(meta.tombstones))meta.tombstones={};
     const state={phase:'未配置',message:'尚未连接 Supabase',account:read(META_KEY,{})?.account||'',lastSyncAt:0};
     const emit=(phase,message='')=>{state.phase=phase;state.message=message;onStatus?.({...state});};
     const persist=()=>write(META_KEY,meta);
     const setBaseline=value=>{lastLocalWords=new Map(value.words.map(word=>[C.key(word.word),word]));};
-    const configured=()=>Boolean(config?.url&&config?.anonKey);
+    const configured=()=>Boolean(!globalThis.VocabProfileBlocked&&config?.url&&config?.anonKey);
     // 共享词库页只存在内存中，账号、项目或共享内容发生变化就让旧请求失效。
     const sharedPages=new Map(),pageRequests=new Map();
     let pageVersion=0;
     function clearSharedPages(){pageVersion++;sharedPages.clear();pageRequests.clear()}
-    const sessionValid=()=>Boolean(session?.access_token&&session?.user?.id);
+    const sessionValid=()=>Boolean(session?.access_token&&session?.user?.id&&!profile?.changed());
     // 会话纪元隔离退出前的慢请求。设备内的写入序号与云端 revision 分开处理。
     let libraryPass=null,libraryWait=null,skipMirrorUntil=0;
     let epoch=0,refreshing=null,changes=0,latest=null;
@@ -87,7 +107,7 @@
     function checkSession(generation){
       if(generation!==epoch||!sessionValid())throw new Error('登录状态已变化，请重新同步。');
     }
-    const clearExpiredSession=()=>{invalidate();session=null;write(SESSION_KEY,null);emit('等待登录','登录已过期，请重新登录。你的本机词库没有被删除。');};
+    const clearExpiredSession=()=>{invalidate();session=null;if(!profile?.changed())write(SESSION_KEY,null);if(profile?.changed())profile.restart();emit('等待登录','登录已过期，请重新登录。你的本机词库没有被删除。');};
     async function request(path,options={},token=session?.access_token){
       if(!configured())throw new Error('请先保存 Supabase 项目地址和匿名密钥。');
       if(typeof fetcher!=='function')throw new Error('当前环境不支持联网同步。');
@@ -203,7 +223,7 @@
     async function push(value,previous,tombstones){
       const revision=C.uid(),uid=session.user.id;
       const params=new URLSearchParams({select:'revision'});
-      const body={revision,state:value,tombstones,updated_at:new Date().toISOString()};
+      const body={revision,state:direct&&value.words.length>=300?C.compactState(value):value,tombstones,updated_at:new Date().toISOString()};
       if(previous){
         params.set('user_id','eq.'+uid);params.set('revision','eq.'+previous);
       }else body.user_id=uid;
@@ -211,13 +231,18 @@
       try{
         rows=await request('/rest/v1/'+TABLE+'?'+params,{method:previous?'PATCH':'POST',
           headers:{Prefer:'return=representation'},body:JSON.stringify(body)});
-      }catch(err){if(!previous&&err.status===409)return null;throw err}
+      }catch(err){
+        if(!previous&&err.status===409)return null;
+        if(err.status===413)throw Error('词库与练习记录超过当前单份云备份容量。本机内容已保留，请先在「数据与设置」导出 JSON 备份。');
+        throw err;
+      }
       if(previous&&Array.isArray(rows)&&!rows.length)return null;
       if(!Array.isArray(rows)||rows.length!==1||rows[0]?.revision!==revision)throw new Error('服务未确认写入，本机数据已保留，请重新同步。');
       return revision;
     }
     function accepted(value,revision,tombstones,message,phase='已同步'){
       clearTimeout(timer);latest=null;setBaseline(value);
+      meta.lastPlanLimit=value.plan?.newPerDay;
       meta.tombstones=tombstones;meta.lastRevision=revision;meta.dirty=false;meta.lastError='';
       persist();scheduleCopy(revision);state.lastSyncAt=Date.now();emit(phase,message);return true;
     }
@@ -243,7 +268,7 @@
               remote=await readRemote();checkSession(generation);
               if(version!==changes)continue;
             }
-            if(same&&!manual&&!meta.dirty)return accepted(local,remote.revision,meta.tombstones,'本机与云端一致。');
+            if(same&&!meta.dirty&&(!manual||direct&&JSON.stringify(remote.state)===JSON.stringify(local)))return accepted(local,remote.revision,meta.tombstones,'本机与云端一致。');
             let next=local,tombstones=meta.tombstones,apply=false;
             if(remote&&(!same||manual)){
               tombstones={...meta.tombstones};
@@ -252,7 +277,11 @@
                 onRemoteState?.(remote.state);
                 return accepted(remote.state,remote.revision,tombstones,'已获取另一台设备的新数据。');
               }
-              next=merge(local,remote.state,tombstones);apply=true;
+              next=merge(local,remote.state,tombstones);
+            // 本机只答题、另一台设备改了计划时，同步对方的新额度。
+            if(Number.isInteger(meta.lastPlanLimit)&&local.plan?.newPerDay===meta.lastPlanLimit)
+              next.plan.newPerDay=remote.state.plan.newPerDay;
+            apply=true;
             }
             const revision=await push(next,remote?.revision,tombstones);
             checkSession(generation);
@@ -343,13 +372,26 @@
       const anonKey=String(input?.anonKey||'').trim();if(anonKey.length<20)throw new Error('匿名密钥格式不正确。请使用项目的 anon / publishable key。');
       invalidate();config={url:cleanUrl(input?.url),anonKey};session=null;meta={...emptyMeta(),deviceId:meta.deviceId,tombstones:meta.tombstones||{}};write(CONFIG_KEY,config);write(SESSION_KEY,null);persist();emit('等待登录','项目资料已保存，请注册或登录。');
     }
+    function activate(data,account){
+      if(!data?.user?.id||!data?.access_token||profile?.changed())throw Error('登录状态已变化，请刷新后重试。');
+      if(profile){
+        const name=profile.key(META_KEY,'u:'+data.user.id);
+        const prior=JSON.parse(storage.getItem(name)||'null');
+        storage.setItem(name,JSON.stringify({...emptyMeta(),...prior,account}));
+      }
+      if(!write(SESSION_KEY,data))throw Error('无法保存登录状态，请检查浏览器存储空间。');
+      invalidate();session=data;
+      // 只给新身份的命名空间写入用户名，保留原有同步版本和删除记录。
+      if(profile?.changed())return;
+      if(meta.account&&meta.account!==account)meta=emptyMeta();
+      meta.account=account;persist();
+    }
     async function signUp(account,password){
       if(!String(password||''))throw new Error('请输入密码。');
       const email=accountEmail(account);
       emit('注册中','正在创建同步账号…');
       const data=await request('/auth/v1/signup',{method:'POST',body:JSON.stringify({email,password})},config.anonKey);
-      meta.account=String(account).trim().toLowerCase();persist();
-      if(data.access_token){invalidate();session=data;write(SESSION_KEY,session);emit('已登录','账户已创建，可开始同步。');return true;}
+      if(data.access_token){activate(data,String(account).trim().toLowerCase());emit('已登录','账户已创建，可开始同步。');return true;}
       emit('等待管理员设置','请在 Supabase 项目中关闭“Confirm email”后重试注册。');return false;
     }
     async function signIn(account,password){
@@ -357,7 +399,7 @@
       const email=accountEmail(account);
       emit('登录中','正在验证同步账号…');
       const data=await request('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})},config.anonKey);
-      invalidate();session=data;meta.account=String(account).trim().toLowerCase();write(SESSION_KEY,session);persist();emit('已登录','账号已连接。');return true;
+      activate(data,String(account).trim().toLowerCase());emit('已登录','账号已连接。');return true;
     }
     async function changePassword(password){
       if(!sessionValid())throw new Error('请先登录同步账号。');
@@ -366,11 +408,11 @@
       emit('已同步','密码已更新。');return true;
     }
     function logout({clearProject=false}={}){
-      const token=session?.access_token;invalidate();session=null;write(SESSION_KEY,null);
+      const token=session?.access_token;invalidate();session=null;if(!profile?.changed())write(SESSION_KEY,null);
       // 本机立即退出；有网络时同时请求服务端撤销当前会话，失败也不恢复本机登录。
       if(direct&&token)void direct('/auth/v1/logout',{method:'POST'},token).catch(()=>{});
       else if(token&&configured()&&typeof fetcher==='function')fetcher(config.url+'/auth/v1/logout',{method:'POST',headers:headers(config,token)}).catch(()=>{});
-      if(clearProject){config=null;write(CONFIG_KEY,null);}meta={...emptyMeta(),deviceId:meta.deviceId,tombstones:meta.tombstones||{}};persist();emit(clearProject?'未配置':'等待登录',clearProject?'已移除项目资料。':'已退出同步账号。');
+      if(clearProject){config=null;write(CONFIG_KEY,null);}meta={...emptyMeta(),deviceId:meta.deviceId};if(!profile)persist();emit(clearProject?'未配置':'等待登录',clearProject?'已移除项目资料。':'已退出同步账号。');
     }
     const OUTBOX='cijian-generated-vocabulary-v1';let vocabJob=null,vocabMessage='生成记录先保存在本机，登录后归集。';
     const generatedFields=['meaning','pos','phonetic','definition','example','exampleTranslation','family','collocations','synonyms','morphologyPrompt','morphologyAnswer','synonymPrompt','synonymAnswer','transferPrompt','transferAnswer'];

@@ -69,7 +69,7 @@
     out.review = {};
     for (const type of Object.keys(TYPES)) {
       const r = input.review?.[type] || {};
-      out.review[type] = { stage: Math.min(6, Math.max(0, Number.isInteger(r.stage) ? r.stage : 0)), due: safeTime(r.due, now), attempts: Math.max(0, Number.isInteger(r.attempts) ? r.attempts : 0), successes: Math.max(0, Number.isInteger(r.successes) ? r.successes : 0) };
+      out.review[type] = { stage: Math.min(6, Math.max(0, Number.isInteger(r.stage) ? r.stage : 0)), due: safeTime(r.due, out.createdAt), attempts: Math.max(0, Number.isInteger(r.attempts) ? r.attempts : 0), successes: Math.max(0, Number.isInteger(r.successes) ? r.successes : 0) };
     }
     const saved=input.review?.meaning?.passes,options=input.review?.meaning?.options;
     if(Array.isArray(options))out.review.meaning.options=options.filter(v=>typeof v==='string'&&v.length<=120).slice(0,4);
@@ -253,7 +253,7 @@
       const ability=unlockedTypes(word)[0],due=word.review[ability].due<=now;
       return {key:due?'due':'learning',label:(due?'待复习':ability==='pos'?'词性':'词义')+' '+meaningPasses(word)+'/2',tone:due?'due':'learning'};
     }
-    if(rows.some(r=>r.attempts>0&&r.due<=now))return {key:'due',label:'待复习',tone:'due'};
+    if(attempts&&unlockedTypes(word).some(type=>word.review[type].due<=now))return {key:'due',label:'待复习',tone:'due'};
     if(attempts===0)return {key:'new',label:sameDay(word.introducedAt,now)?'今日新词':'未开始',tone:'new'};
     // “已掌握”还需要语境、迁移或变形能力。个人专项不参与日程判定。
     // 没有例句/专项题的词会停留在“巩固中”，提示用户先补充可用语境。
@@ -326,11 +326,32 @@
     const logs=data.logs.filter(x=>x && ids.has(x.wordId) && TYPES[x.type] && ['again','hard','good','easy'].includes(x.rating) && Number.isFinite(x.time)).map(x=>({wordId:x.wordId,type:x.type,rating:x.rating,time:x.time,elapsed:Math.max(0,Number(x.elapsed)||0),answer:String(x.answer||'').slice(0,4000),usedHint:Boolean(x.usedHint),...(typeof x.correct==='boolean'?{correct:x.correct}:{})}));
     return {version:VERSION,words,logs,plan:normalizePlan(data.plan)};
   }
+  // 稀疏快照仍使用 v1 字段，保留所有非默认值、完整日志和个人资料。
+  function compactState(state){
+    const words=state.words.map(w=>{
+      const word={};
+      for(const [key,value] of Object.entries(w)){
+        if(key!=='review'&&value!==''&&!(Array.isArray(value)&&!value.length))word[key]=value;
+      }
+      const review={};
+      for(const [type,row] of Object.entries(w.review||{})){
+        const fields={};
+        for(const [name,val] of Object.entries(row)){
+          if(name==='due'&&val===w.createdAt)continue;
+          if(['attempts','successes','stage'].includes(name)&&val===0)continue;
+          fields[name]=val;
+        }
+        if(Object.keys(fields).length)review[type]=fields;
+      }
+      word.review=review;return word;
+    });
+    return {...state,words};
+  }
   function mergeWords(existing,incoming) {
     const seen=new Set(existing.map(w=>key(w.word))); let skipped=0;
     const words=[...existing];
     for(const w of incoming){if(seen.has(key(w.word))){skipped++;continue;}seen.add(key(w.word));words.push({...w,id:uid()});}
     return {words,skipped,added:words.length-existing.length};
   }
-  return {VERSION,DAY,TYPES,DAILY_TYPES,FIELDS,QUESTION_FIELDS,DEFAULT_PLAN,key,uid,formatPhonetic,conciseMeaning,normalizeWord,schedule,scheduleFor,rawMeaning,posPasses,meaningPasses,unlockedTypes,needsPosStep,recallResult,maskExample,questionFor,matchesAnswer,matchesAllAnswers,sentenceTiles,selectedSentence,matchesSentence,availableTypes,queue,shortReview,normalizePlan,statusOf,progressOf,posGroup,posGroups,posLabel,posLabels,studyPlan,parseDelimited,parseImport,validateBackup,mergeWords};
+  return {compactState,VERSION,DAY,TYPES,DAILY_TYPES,FIELDS,QUESTION_FIELDS,DEFAULT_PLAN,key,uid,formatPhonetic,conciseMeaning,normalizeWord,schedule,scheduleFor,rawMeaning,posPasses,meaningPasses,unlockedTypes,needsPosStep,recallResult,maskExample,questionFor,matchesAnswer,matchesAllAnswers,sentenceTiles,selectedSentence,matchesSentence,availableTypes,queue,shortReview,normalizePlan,statusOf,progressOf,posGroup,posGroups,posLabel,posLabels,studyPlan,parseDelimited,parseImport,validateBackup,mergeWords};
 });

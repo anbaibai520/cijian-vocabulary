@@ -242,3 +242,87 @@
 #my-feedback details{padding:14px 0;border-top:1px solid var(--line)}
 #my-feedback summary{cursor:pointer}
 #my-feedback{max-height:85dvh;overflow:auto}
+
+/* 手机答题区域的高度由实际键盘测量。输入框、跳过与按键始终处于同一停靠层。 */
+.answer-dock{display:flex;gap:8px;align-items:center;margin:0 auto 6px;width:100%;padding:3px}
+.answer-dock #spelling-answer{margin:0!important;min-width:0;flex:1;min-height:48px;max-height:76px;padding:8px 12px;line-height:1.35;overflow:auto;font-size:22px}
+.answer-dock #skip-input{margin:0!important;flex:0 0 88px;padding:4px 6px!important;line-height:1.45;font-size:13px;min-height:44px;white-space:normal}
+#key-layout{display:grid;min-width:0}
+.drag-word-preview{position:fixed;pointer-events:none;top:0;left:0;z-index:130;max-width:80vw;overflow-wrap:anywhere;padding:9px 14px;border-radius:12px;background:var(--accent);color:var(--surface);box-shadow:0 7px 18px #0002}
+.word-block{flex:none;min-width:0;width:100%}
+.word-block+.word-block{border-top:1px solid var(--stroke)}
+.word-block .word-row{border-radius:0!important}
+.word-block .word-item{border-radius:0!important}
+.word-block .word-inline-detail{border-radius:0!important;box-shadow:none}
+.word-list{overflow-anchor:none}
+#notice.visible:not(.error){pointer-events:none;top:auto;bottom:calc(82px + env(safe-area-inset-bottom));max-width:440px}
+#notice.visible:not(.error) button{pointer-events:auto}
+.home-study-card.intro-plan{display:flex!important;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:18px}
+.intro-plan>div>div,.time-remaining{font-size:13px;line-height:1.65;color:var(--muted)}
+.time-remaining{display:block;margin-top:6px}
+.round-results{font-size:14px;color:var(--ink);line-height:1.8}
+:root[data-theme="mono"] .word-swipe-actions button:not(.danger){background:#494948;color:#fff}
+:root[data-theme="dark"] .button:disabled{opacity:.64}
+:root[data-theme="glass"] .word-list{border-color:#ffffffab;box-shadow:0 5px 18px #314c7010,inset 0 1px 0 #ffffffe6}
+:root[data-theme="glass"] .home-study-card{box-shadow:0 6px 24px #314c7010,inset 0 1px 0 #ffffffdf}
+@media(max-width:720px){
+ .intro-plan #home-add-word{width:100%}
+ body.has-app-keyboard main{padding:0 12px!important}
+ body.has-app-keyboard #view{height:var(--question-room,48dvh);overflow-y:auto;overscroll-behavior:contain;padding:env(safe-area-inset-top) 2px 10px;box-sizing:border-box}
+ body.has-app-keyboard .review-heading{position:sticky;top:0;background:var(--bg);z-index:8;margin:0}
+ body.has-app-keyboard .review-card{padding:14px!important;margin:6px 0!important}
+ body.has-app-keyboard .review-definition-tabs{margin:4px auto!important}
+ body.has-app-keyboard .review-card h1{line-height:1.35;font-size:19px;margin-block:8px}
+ body.has-app-keyboard .spelling-entry{display:none}
+ body.has-app-keyboard #notice.visible:not(.error){bottom:var(--key-height)}
+}
+@media(max-height:500px) and (orientation:landscape){
+ body.has-app-keyboard #view{height:98dvh}
+ body.has-app-keyboard #app-keyboard-portal .spell-key{height:32px}
+ body.has-app-keyboard #app-keyboard-portal .key-toolbar{display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ :is(.button,.home-add-word,.select-trigger,.library-quick-tab,nav button,summary):not(:disabled){transition:scale .22s cubic-bezier(.24,1.55,.42,1),background-color .16s,color .16s,box-shadow .18s}
+ :is(.button,.home-add-word,.select-trigger,.library-quick-tab,nav button,summary):not(:disabled):active{scale:.965;transition-duration:70ms}
+ .choice-option.selected{animation:choice-pop .2s ease-out}
+ @keyframes choice-pop{45%{scale:.974}}
+ .review-card.review-result-wrong.steady-card .rating-area>.danger{animation:answer-wrong .22s ease-out}
+ .review-card.review-result-correct.steady-card .rating-area>.success{animation:confirmed .28s ease-out;border-radius:10px;color:var(--ink)}
+ @keyframes confirmed{30%{background:#28b07835;box-shadow:0 0 0 6px #28b07835}}
+ .completion>strong{display:inline-block;animation:finish-check .5s cubic-bezier(.2,1.4,.4,1)}
+ @keyframes finish-check{from{opacity:.2;scale:.64;rotate:-12deg}to{opacity:1;scale:1;rotate:0deg}}
+ .word-inline-detail{animation:unfold-word .24s ease-out both}
+ @keyframes unfold-word{from{opacity:.2;translate:0 -6px;clip-path:inset(0 0 45%)}to{opacity:1;translate:0;clip-path:inset(0)}}
+}
+
+.action-cue.tap .action-cue-touch{left:calc(100% - 17px);top:calc(100% - 13px);width:13px;height:13px}
+#drill-next{width:100%}
+@media(min-width:721px) and (min-height:501px){
+ body.has-app-keyboard>#app-keyboard-portal{max-width:640px;margin:12px auto 36px;padding:12px}
+}
+
+.has-app-keyboard .question-tools .review-speak-prompt{margin:0;font-size:13px;min-height:36px;padding:6px 9px}
+.has-app-keyboard .question-tools{gap:5px;flex-wrap:wrap}
+.has-app-keyboard .spelling-entry,.has-app-keyboard .spelling-entry #reveal{display:none!important}
+@media(min-width:721px) and (min-height:501px){
+ body.has-app-keyboard>#app-keyboard-portal{position:fixed;z-index:65;left:var(--key-centre,50%);translate:-50% 0;bottom:8px;width:min(var(--key-width,90%),680px);max-width:none;margin:0;padding:8px 12px;box-shadow:0 4px 30px #1a365319}
+ body.has-app-keyboard #view{height:calc(var(--question-room,50dvh) - 22px);overflow-y:auto;overscroll-behavior:contain}
+ body.has-app-keyboard main{padding-top:8px;padding-bottom:0}
+ body.has-app-keyboard .review-card{margin:8px auto 0;padding:18px 24px}
+ body.has-app-keyboard .review-heading{position:sticky;top:0;z-index:8;background:var(--bg)}
+ body.has-app-keyboard .review-primary h1{line-height:1.45;font-size:20px}
+}
+@media(max-height:690px) and (orientation:portrait){
+ .has-app-keyboard .question-tools :is(.button,.badge){min-height:32px;padding:5px 7px;font-size:12px}
+ .has-app-keyboard .review-heading .button{min-height:34px}
+ body.has-app-keyboard .review-card{padding:10px!important}
+}
+
+@media(min-width:721px) and (min-height:501px){
+ body.has-app-keyboard .topbar{display:none}
+ body.has-app-keyboard #view{height:calc(var(--question-room,50dvh) - 38px);margin-top:0;padding-bottom:8px}
+}
+@media(max-width:720px) and (orientation:portrait){
+ body.has-app-keyboard #view{height:calc(var(--question-room,48dvh) - 8px - env(safe-area-inset-top))}
+ body.has-app-keyboard .review-primary h1{line-height:1.32!important}
+}

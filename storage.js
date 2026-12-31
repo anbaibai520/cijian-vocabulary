@@ -1,7 +1,38 @@
 /* Android以独立文件为保存依据；浏览器沿用localStorage。两端使用相同的校验和备份格式。
  * 所有方法同步返回：界面只有在可靠存储确认成功后才进入下一题或关闭编辑窗口。
  */
-(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory;else root.VocabStorage=factory(root.VocabCore,{getItem:k=>root.localStorage.getItem(k),setItem:(k,v)=>root.localStorage.setItem(k,v)},root.AndroidHost);})(typeof globalThis!=='undefined'?globalThis:this,function(C,local,host){
+// 当前页面固定绑定启动时的账户，切换身份后重载，迟到的写入仍归原账户。
+// 旧版数据原位保留，首次启动绑定原会话，避免复制大词库时触发存储配额。
+(function(root){
+  if(typeof window==='undefined'||root.AndroidHost?.readLearningState)return;
+  let storage;
+  try{storage=root.localStorage;storage.getItem('cijian-local-owner-v2');}catch{return;}
+  const sessionKey='wordspace-supabase-session-v1',baseKey='cijian-local-owner-v2';
+  const owner=()=>{try{const auth=JSON.parse(storage.getItem(sessionKey));return auth?.access_token&&auth?.user?.id?'u:'+auth.user.id:'guest';}catch{return 'guest';}};
+  const current=owner();
+  let legacy=storage.getItem(baseKey);
+  if(!legacy){
+    legacy=current;
+    try{storage.setItem(baseKey,legacy);}catch{
+      // 空间不足时禁止换号和上传，原始数据仍可导出。
+      root.VocabProfileBlocked=true;return;
+    }
+  }
+  const key=(name,id=current)=>id===legacy?name:'cijian-profile:'+encodeURIComponent(id)+':'+name;
+  const profile={
+    current,key,guest:()=>storage.getItem(key('wordspace-v1','guest')),
+    getItem:name=>storage.getItem(key(name)),
+    setItem:(name,value)=>storage.setItem(key(name),value),
+    removeItem:name=>storage.removeItem(key(name)),
+    changed:()=>owner()!==current,
+    restart(){try{sessionStorage.setItem('cijian-return-settings','1');}catch{}root.location.reload();}
+  };
+  root.VocabProfile=profile;
+  const refresh=()=>{if(profile.changed())profile.restart();};
+  root.addEventListener('storage',e=>{if(e.key===sessionKey||!e.key)refresh();});
+  root.addEventListener('pageshow',refresh);
+})(globalThis);
+(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory;else root.VocabStorage=factory(root.VocabCore,root.VocabProfile||{getItem:k=>root.localStorage.getItem(k),setItem:(k,v)=>root.localStorage.setItem(k,v)},root.AndroidHost);})(typeof globalThis!=='undefined'?globalThis:this,function(C,local,host){
   'use strict';
   const KEY='wordspace-v1',native=typeof host?.readLearningState==='function'&&typeof host?.saveLearningState==='function';
   let checkpoint=null,lastState=null;
@@ -21,7 +52,9 @@
     }
     const raw=local.getItem(KEY);lastState=raw?decode(raw):{version:C.VERSION,words:[],logs:[]};return {state:lastState,recovered:false};
   }
-  function save(state){const raw=JSON.stringify(checkpoint?{...state,_reviewSession:checkpoint}:state);if(native){acknowledged('saveLearningState',raw);mirror(raw);}else local.setItem(KEY,raw);lastState=state;}
+  function save(state){
+    const data=!native&&state.words.length>=300?C.compactState(state):state;
+    const raw=JSON.stringify(checkpoint?{...data,_reviewSession:checkpoint}:data);if(native){acknowledged('saveLearningState',raw);mirror(raw);}else local.setItem(KEY,raw);lastState=state;}
   function saveSession(next){
     if(!lastState)load();
     const previous=checkpoint;checkpoint=next;

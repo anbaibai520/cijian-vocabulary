@@ -129,12 +129,12 @@
       return short.endsWith('…')?option:short;
     });
     const label=(option,index)=>labels.indexOf(labels[index])===labels.lastIndexOf(labels[index])?labels[index]:option;
-    const multiHint=multi?`请选择 <strong>${correct.length}</strong> 项符合的词性（已选 ${selected.size} / ${correct.length}），再点击确认核对。`:C.needsPosStep(w,t)?'选好词义后继续选择词性。':'请选择最符合的答案，选择后立即核对。';
+    const multiHint=multi?`请选择 <strong>${correct.length}</strong> 项符合的词性（已选 ${selected.size} / ${correct.length}），再点击确认核对。`:!session.drill&&C.needsPosStep(w,t)?'选好词义后继续选择词性。':'请选择最符合的答案，选择后立即核对。';
     return `<section class="choice-question" role="${multi?'group':'radiogroup'}" aria-label="${t==='meaning'?'选择正确汉译':'选择正确词性'}"><p class="hint">${multiHint}</p><div class="choice-grid">${options.map((option,index)=>`<button type="button" class="button choice-option ${multi&&selected.has(option)?'selected':''}" data-choice="${esc(option)}" role="${multi?'checkbox':'radio'}" aria-checked="${multi?selected.has(option):false}" aria-pressed="${multi?selected.has(option):false}">${esc(label(option,index))}</button>`).join('')}</div>${multi?`<button type="button" class="button primary choice-confirm" id="check-choices" ${selected.size===correct.length?'':'disabled'}>确认选择并检查</button>`:''}</section>`;
   }
   function html(C,w,t,session){
     const paired=t==='pos'&&session.firstChoice?.index===session.index&&Boolean(session.firstChoice);
-    const first=t==='meaning'&&C.needsPosStep(w,t);
+    const first=!session.drill&&t==='meaning'&&C.needsPosStep(w,t);
     const outcome=paired&&session.revealed?C.recallResult(w,session.firstChoice.answer,session.answer):null;
     const steps=first?' · 1/2':paired?' · 2/2':'';
     const summary=outcome?`<section class="recall-summary"><p>词义 ${outcome.meaning?'✓':'✗'}　${esc(C.questionFor(w,'meaning').answer)}</p><p>词性 ${outcome.pos?'✓':'✗'}　${esc(C.posLabels(w.pos).join(' / '))}</p>${!outcome.meaning?`<p>你选的词义 · ${esc(session.firstChoice.answer)}</p>`:''}</section>`:'';
@@ -230,8 +230,10 @@
     const pool=words.flatMap(item=>type==='meaning'?[C.conciseMeaning(item.meaning)]:C.posLabels(item.pos));
     const picked=[];
     const count=Math.max(4,correct.length+(type==='pos'&&correct.length>1?1:0));
+    const groups=C.posGroups(word);
+    const related=new Set(type==='meaning'&&word.pos?words.filter(w=>w.pos&&C.posGroups(w).some(p=>groups.includes(p))).map(w=>C.conciseMeaning(w.meaning)):[]);
     const mixed=shuffle([...pool,...fallback],random),old=new Set(type==='meaning'?word.review?.meaning?.options:[]);
-    for(const value of mixed.sort((a,b)=>Number(old.has(a))-Number(old.has(b)))){
+    for(const value of mixed.sort((a,b)=>Number(old.has(a))-Number(old.has(b))||Number(related.has(b))-Number(related.has(a)))){
       const key=C.key(value);
       if(!key||used.has(key)||type==='meaning'&&(value.length>18||parts(value).some(part=>correctParts.has(part))))continue;
       used.add(key);picked.push(value);
@@ -269,6 +271,7 @@
     });
     const next={queue,index,admittedIds:new Set((Array.isArray(session.admittedIds)?session.admittedIds:[]).filter(id=>byId.has(id))),started:Date.now(),answer:'',revealed:false,definitionMode:session.definitionMode};
     if(session.shortScope==='all'||C.DAILY_TYPES.includes(session.shortScope))next.shortScope=session.shortScope;
+    if(Array.isArray(session.results))next.results=session.results.slice(0,index*2).map(r=>({correct:!!r?.correct,rating:r?.rating}));
     if(Array.isArray(session.unlockedIds))next.unlockedIds=session.unlockedIds.filter(id=>byId.has(id));
     if(same){
       for(const name of ['answer','skipped','revealed','choiceKey','choiceOptions','choiceSelected','puzzle','puzzleKey','sentenceFailed','sentenceHintOpen','sentenceHintUsed','firstSentenceAnswer','spellUpper','symbols','cursor'])if(session[name]!==undefined)next[name]=session[name];
