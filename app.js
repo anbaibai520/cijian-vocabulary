@@ -172,69 +172,120 @@
     });
     dialog.showModal();
   }
-  function openQuestionAudit(word,type){
-    let dialog=$('#question-audit');
-    if(!dialog){
-      dialog=document.createElement('dialog');dialog.id='question-audit';dialog.setAttribute('aria-labelledby','audit-title');
-      dialog.innerHTML=`<form><h2 id="audit-title">报错与纠错</h2>
-      <label>问题类型<select name="category"><option>答案有误</option><option>选项重复或歧义</option><option>释义或词性</option><option>例句或汉译</option><option>界面与操作</option><option>其他</option></select></label>
-      <p class="report-preview"></p>
-      <label>问题或建议改法<textarea name="issue" maxlength="400" rows="3" placeholder="请勿填写个人信息"></textarea></label>
-      <button type="button" class="button" data-accept>本题改判正确</button>
-      <button type="button" data-edit class="button">修改我的词条</button>
-      <section class="audit-result" role="status"></section>
-      <p class="report-note">提交给管理员会发送上方题目、单词和说明。AI 核查独立进行，可能消耗额度。</p>
-      <div class="dialog-footer"><button type="button" class="button" data-close>返回</button><button type="submit" class="button">AI 核查</button><button type="button" data-report class="button primary">提交给管理员</button></div></form>`;
-      document.body.append(dialog);dialog.querySelector('[data-close]').onclick=()=>dialog.close();
-    }
-    const form=dialog.querySelector('form'),status=dialog.querySelector('.audit-result'),submit=form.querySelector('[type="submit"]');
-    form.reset();status.replaceChildren();submit.disabled=false;submit.textContent='AI 核查';
-    const q=C.questionFor(word,type),item=session.queue[session.index],special=!!session.special;
+  function saveAlternative(word,type,answer,add){
+    const current=wordById(word.id);
+    if(!current||C.ruleScope(current,type)!==C.ruleScope(word,type))throw Error('此题已更新，请重新核对。');
+    const next=C.withAlternative(current,type,answer,add);
+    commit({...state,words:state.words.map(w=>w.id===current.id?next:w)});
+  }
+  // 对照卡与反馈使用同一份作答快照。切换词义/词性时销毁上一题的异步回调。
+  function openQuestionAudit(word,type,selected){
+    const round=session,item=round.queue[round.index],special=!!round.special;
+    const paired=!special&&type==='pos'&&round.firstChoice?.index===round.index;
+    const inputs=paired?['meaning','pos']:[type];
+    const value=k=>k==='meaning'&&paired?round.firstChoice.answer:round.answer;
+    const kind=selected||inputs.find(k=>!C.grade(word,k,value(k),round))||type;
+    const raw=String(value(kind)||''),q=C.questionFor(word,kind);
     const question={
-      prompt:special?item.sentence:type==='spelling'?$('.review-primary h1')?.textContent||q.prompt:q.prompt,
-      answer:special?item.answer:q.answers||q.answer,options:special?item.options:['meaning','pos'].includes(type)?[...(session.choiceOptions||[])]:[],pos:word.pos
+      prompt:special?item.sentence:kind==='spelling'?$('.review-primary h1')?.textContent||q.prompt:q.prompt,
+      answer:special?item.answer:q.answers||q.answer,
+      options:special?item.options:kind==='meaning'&&paired?round.firstChoice.options:['meaning','pos'].includes(kind)?round.choiceOptions||[]:[],
+      pos:word.pos,studentAnswer:round.skipped?'':raw,skipped:!!round.skipped
     };
-    const display=x=>Array.isArray(x)?x.join(' / '):String(x??'');
-    const preview=[word.word,question.prompt,question.options?.length?'选项 · '+display(question.options):'', '参考答案 · '+display(question.answer),'我的回答 · '+(display(session.answer)||'未作答')].filter(Boolean).join('\n');
-    form.querySelector('.report-preview').textContent=preview;
-    const send=form.querySelector('[data-report]'),edit=form.querySelector('[data-edit]');
-    const accept=form.querySelector('[data-accept]');
-    accept.hidden=special||!['spelling','transfer','morphology','synonym'].includes(type)||session.skipped||!session.answer?.trim()||C.matchesAnswer(session.answer,q.answer);
-    accept.textContent=session.accepted?'撤销本题改判':'本题改判正确';
+    const display=x=>Array.isArray(x)?x.join(' / '):String(x??'').split('|').join(' / ');
+    const reference=display(question.answer),mine=round.skipped?'已跳过':raw||'未作答';
+    const preview=[word.word,special?question.prompt:q.prompt,question.options?.length?'选项 · '+display(question.options):'', '参考答案 · '+reference,'我的回答 · '+mine].filter(Boolean).join('\n');
+    const dialog=document.createElement('dialog');dialog.id='question-audit';dialog.setAttribute('aria-labelledby','audit-title');
+    dialog.innerHTML=`<form><div class="dialog-head"><h2 id="audit-title">核对答案</h2><button type="button" class="button quiet" data-close aria-label="关闭">×</button></div>
+      <div class="audit-tabs"></div>
+      <section class="audit-compare"><div><small>我的回答</small><strong data-mine></strong></div><div><small>参考答案</small><strong data-ref></strong></div></section>
+      <details class="audit-prompt"><summary>查看题目与选项</summary><p class="report-preview"></p></details>
+      <div class="correction-actions"><button type="button" class="button" data-accept>本题改判正确</button>
+        <button type="button" class="button primary" data-remember>以后也接受</button></div>
+      <p class="report-note" data-scope></p>
+      <p data-error role="alert" class="danger"></p>
+      <section class="audit-result" role="status"></section>
+      <div class="audit-utilities"><button type="submit" class="button">AI 核查</button><button type="button" data-edit class="button">编辑词条</button></div>
+      <p class="report-note">AI 核查会发送本题、你的回答与说明，可能消耗额度。</p>
+      <details class="audit-send"><summary>反馈给管理员</summary>
+      <label>问题类型<select name="category"><option>答案有误</option><option>选项重复或歧义</option><option>释义或词性</option><option>例句或汉译</option><option>界面与操作</option><option>其他</option></select></label>
+      <label>补充说明<textarea name="issue" maxlength="400" rows="2" placeholder="例如另一种拼法也正确，请勿填写个人信息"></textarea></label>
+      <p class="report-note">提交会发送上方题目、作答及说明。仅提交反馈不会改变成绩。</p>
+      <button type="button" data-report class="button primary">提交给管理员</button><p data-sent role="status"></p></details>
+    </form>`;
+    document.body.append(dialog);
+    const find=s=>dialog.querySelector(s),form=find('form'),status=find('.audit-result'),submit=find('[type="submit"]');
+    const live=()=>dialog.open&&session===round&&round.queue[round.index]===item;
+    const close=()=>{dialog.close();dialog.remove()};
+    dialog.onclose=()=>dialog.remove();find('[data-close]').onclick=close;
+    for(const k of inputs){
+      const button=document.createElement('button');
+      button.type='button';button.className='button';button.textContent=special?'近义词辨认':label(k);
+      button.setAttribute('aria-pressed',String(kind===k));
+      button.onclick=()=>{
+        if(k===kind||!live())return;
+        if(form.elements.issue.value.trim()&&!confirm('切换题目会清空当前说明，继续吗？'))return;
+        close();openQuestionAudit(word,type,k);
+      };
+      find('.audit-tabs').append(button);
+    }
+    find('[data-mine]').textContent=kind==='pos'?mine.replaceAll('|',' / '):mine;
+    find('[data-ref]').textContent=reference;
+    find('.report-preview').textContent=preview;
+    const send=find('[data-report]'),edit=find('[data-edit]'),accept=find('[data-accept]'),remember=find('[data-remember]');
+    const manual=!!round.overrides?.[kind]||!!round.accepted,personal=!special&&C.acceptedByUser(word,kind,raw);
+    const wrong=special?!C.matchesAnswer(raw,item.answer):C.baseAnswer(word,kind,raw)===false;
+    const retried=kind==='context'&&(round.retried||round.sentenceFailed&&raw!==round.firstSentenceAnswer);
+    const can=wrong&&!round.skipped&&!!raw.trim()&&!retried;
+    accept.hidden=!can||personal;
+    remember.hidden=!can||special||!C.validAlternative(word,kind,raw);
+    accept.textContent=manual?'撤销本题改判':'本题改判正确';
+    remember.textContent=personal?'移除此答案':'以后也接受';
+    find('[data-scope]').textContent=personal?'该回答已加入个人答案。移除后，本题将重新判定。':
+      !remember.hidden?'“以后也接受”会同时改判这次，仅对你词库中的同一道题生效。':
+      !accept.hidden?'仅修改这次作答，不改变词库。':round.skipped?'已跳过的题目不能改判。':retried?'重排仅用于练习，成绩按首次作答记录。':'';
     accept.onclick=()=>{
-      if(accept.hidden||!session?.revealed||item!==session.queue[session.index])return;
-      session.accepted=!session.accepted;dialog.close();renderReview();
+      if(accept.hidden||!live())return;
+      delete round.accepted;round.overrides={...round.overrides,[kind]:!manual};
+      close();renderReview();
     };
-    send.disabled=false;send.textContent='提交给管理员';
+    remember.onclick=()=>{
+      if(remember.hidden||!live())return;
+      try{
+        saveAlternative(word,kind,raw,!personal);
+        delete round.accepted;if(round.overrides)delete round.overrides[kind];
+        close();renderReview();
+      }catch(e){find('[data-error]').textContent=e.message}
+    };
     edit.hidden=!word.id||!wordById(word.id);
-    edit.onclick=()=>{dialog.close();editWord(wordById(word.id));};
-    const visit=C.uid();dialog.dataset.visit=visit;
+    edit.onclick=()=>{close();editWord(wordById(word.id))};
     send.onclick=async()=>{
       if(send.disabled)return;
-      if(preview.length>2500){status.textContent='题目过长，请先修改词条后重试。';return;}
+      const note=find('[data-sent]');
+      if(preview.length>2500){note.textContent='题目过长，请先精简词条。';return;}
       send.disabled=true;send.textContent='提交中…';
       try{
-        await cloudSync.submitReport({word:word.word,kind:type,category:form.elements.category.value,question:preview,issue:form.elements.issue.value.trim()});
-        if(dialog.dataset.visit!==visit)return;
-        send.textContent='已提交';status.textContent='已提交，可在「数据与设置 → 我的反馈」查看回复。';
-      }catch(e){if(dialog.dataset.visit===visit){status.textContent=e.message;send.disabled=false;send.textContent='重新提交';}}
+        await cloudSync.submitReport({word:word.word,kind,category:form.elements.category.value,question:preview,issue:form.elements.issue.value.trim()});
+        if(!live())return;
+        send.textContent='已提交';note.textContent='可在「数据与设置 → 我的反馈」查看回复。';
+      }catch(e){if(live()){note.textContent=e.message;send.disabled=false;send.textContent='重新提交';}}
     };
-    form.elements.issue.oninput=()=>{dialog.dataset.requestId='';submit.disabled=false;submit.textContent='AI 核查';status.replaceChildren();};
+    let revision=0;
+    form.elements.issue.oninput=()=>{revision++;submit.disabled=false;submit.textContent='AI 核查';status.replaceChildren();};
     form.onsubmit=async event=>{
       event.preventDefault();if(submit.disabled)return;
-      const issue=form.elements.issue.value;submit.disabled=true;status.textContent='正在核查题目…';
-      const requestId=C.uid();dialog.dataset.requestId=requestId;
+      const id=++revision;submit.disabled=true;status.textContent='正在核查…';
       try{
-        const result=await contentEditor.auditQuestion(word,type,question,issue);
-        if(!dialog.open||dialog.dataset.requestId!==requestId)return;
-        status.replaceChildren();
+        const issue=[round.skipped?'已跳过，仅检查题目。':'请判断 studentAnswer 中的回答是否也可接受，说明与参考答案的区别。',form.elements.issue.value].join('\n');
+        const result=await contentEditor.auditQuestion(word,kind,question,issue);
+        if(!live()||revision!==id)return;
         const heading=document.createElement('strong'),body=document.createElement('p');
-        heading.textContent={ok:'AI 核查：未发现明显问题',ambiguous:'AI 核查：题目可能有歧义',incorrect:'AI 核查：题目或答案可能有误',unverified:'AI 核查：暂时无法确定'}[result.verdict];
-        body.textContent=[result.reason,result.explanation].filter(Boolean).join('\n');status.append(heading,body);
-        submit.textContent='核查完成';
-      }catch(error){if(dialog.open&&dialog.dataset.requestId===requestId){status.textContent='核查未完成：'+error.message;submit.disabled=false;submit.textContent='重试核查';}}
+        heading.textContent={ok:'未发现明显问题',ambiguous:'可能有多个合理答案',incorrect:'题目或答案可能有误',unverified:'证据不足，暂时无法判断'}[result.verdict];
+        body.textContent=[result.reason,result.explanation].filter(Boolean).join('\n');status.replaceChildren(heading,body);
+        submit.textContent='已核查';
+      }catch(error){if(live()&&revision===id){status.textContent=error.message;submit.disabled=false;submit.textContent='重试核查';}}
     };
-    dialog.addEventListener('close',()=>{dialog.dataset.requestId='';dialog.dataset.visit='';},{once:true});dialog.showModal();
+    dialog.showModal();
   }
   // 词义始终四选一。多词性的词改为“全部选出”的多选题，至少保留一个干扰项；
   // 单词性仍保持原来的四选一，避免把简单题变复杂。
@@ -769,12 +820,13 @@
   }
   function synonymQuestionHTML(item,w){
     const V=window.VocabReviewView,contrast=item.kind==='contrast',shown=session.revealed;
-    const right=shown&&C.matchesAnswer(session.answer,item.answer);
+    const right=shown&&!session.skipped&&(session.overrides?.synonym||C.matchesAnswer(session.answer,item.answer));
     const labels={inside:'词库内近义词',extra:'补充词汇',examples:'内置示例',contrast:'个人辨析题'};
     const [before,after]=item.sentence.split('___');
     const prompt=contrast?V.promptHTML(item.sentence):`<p>哪个词能替换句中标出的词？</p><h1 lang="en">${esc(before)}<mark>${esc(item.word)}</mark>${esc(after)}</h1>`;
     const choices=item.options.map((option,i)=>{
-      const match=shown&&C.matchesAnswer(option,item.answer),picked=shown&&C.key(option)===C.key(session.answer);
+      const picked=shown&&C.key(option)===C.key(session.answer);
+      const match=shown&&(C.matchesAnswer(option,item.answer)||picked&&session.overrides?.synonym);
       return `<button type="button" class="button syn-choice ${match?'syn-right':picked?'syn-wrong':''}" ${shown?'disabled':''} data-choice="${esc(option)}"><span>${match?'✓':picked?'×':String.fromCharCode(65+i)}</span>${esc(option)}</button>`;
     }).join('');
     const validNote=w.synonymExplanation&&w.synonymExplanationKey===window.VocabContentKit.explanationKey(w);
@@ -787,7 +839,7 @@
         <div class="question-tools"><span class="badge">${labels[item.kind]}</span><button class="button quiet" id="report-question">提交问题</button></div>
         <div class="review-primary">${prompt}</div>
         ${choices?`<div class="choice-question"><div class="choice-grid syn-grid">${choices}</div></div>`:!shown?V.keyboard(w,session,'synonym'):''}
-        ${shown?`<div class="syn-result" role="status"><strong class="${right?'syn-ok':'syn-miss'}">${right?'答对了':'正确答案是 '+esc(item.answer.split('|').join(' / '))}</strong>
+        ${shown?`<div class="syn-result" role="status"><strong class="${right?'syn-ok':'syn-miss'}">${right?(session.overrides?.synonym?'本题已改判正确':'答对了'):'正确答案是 '+esc(item.answer.split('|').join(' / '))}</strong>
           ${!choices&&session.answer?`<p>你的回答 · ${esc(session.answer)}</p>`:''}${explanation}</div>
           <button type="button" class="button primary" id="syn-next">${session.index+1===session.queue.length?'查看结果':'下一题 →'}</button>`:''}
       </article>`;
@@ -893,6 +945,7 @@
     if($('[data-syn-voice]'))$('[data-syn-voice]').onclick=()=>speak(task.sentence.replace('___',task.answer));
     document.querySelectorAll('[data-speak-review]').forEach(button=>button.onclick=()=>speak(w.word));
     if(session.revealed||!['meaning','pos'].includes(t))bindQuestionWords(session.revealed?[]:[w.word,C.questionFor(w,t).answer].flatMap(value=>C.key(value).split(/[^a-z'-]+/)));
+    if(session.revealed)$('#report-question').textContent='核对答案';
     $('#report-question').onclick=()=>{if(!session.revealed)return notice('先提交答案，再核查题目，避免提前看到答案。');openQuestionAudit(w,t);};
     const explainButton=$('#explain-question');
     if(explainButton)explainButton.onclick=async()=>{
@@ -910,7 +963,7 @@
     document.querySelectorAll('[data-definition-mode]').forEach(button=>button.onclick=()=>{definitionMode=button.dataset.definitionMode;session.definitionMode=definitionMode;try{(window.VocabProfile||localStorage).setItem('wordspace-definition-mode',definitionMode);}catch{}renderReview(true);});
     const reveal=()=>{
       session.answer=t==='context'?C.selectedSentence(session.puzzle):$('#answer')?.value??session.answer??'';
-      if(t==='context'){if(session.firstSentenceAnswer===undefined)session.firstSentenceAnswer=session.answer;if(!C.matchesSentence(session.answer,w.example))session.sentenceFailed=true;}
+      if(t==='context'){if(session.firstSentenceAnswer===undefined)session.firstSentenceAnswer=session.answer;if(!C.grade(w,'context',session.answer,session))session.sentenceFailed=true;}
       dismissKeyboard();session.revealed=true;renderReview();
     };
     if($('#answer-entry')){$('#answer-entry').onsubmit=e=>{e.preventDefault();reveal();};if($('#answer'))$('#answer').onkeydown=e=>{if(t!=='usage'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#answer-entry').requestSubmit();}};}else if($('#reveal'))$('#reveal').onclick=reveal;
@@ -994,7 +1047,7 @@
       $('#undo-tile').onclick=()=>{session.puzzle.selected.pop();renderReview(true);};
       $('#clear-tiles').onclick=()=>{session.puzzle.selected=[];renderReview(true);};$('#check-sentence').onclick=reveal;
     }
-    if($('#retry-sentence'))$('#retry-sentence').onclick=()=>{session.revealed=false;session.puzzle.selected=[];session.answer='';renderReview();};
+    if($('#retry-sentence'))$('#retry-sentence').onclick=()=>{delete session.overrides;session.retried=true;session.revealed=false;session.puzzle.selected=[];session.answer='';renderReview();};
     document.body.classList.toggle('has-app-keyboard',Boolean($('#spelling-answer')));
     if($('#spelling-answer')){
       const panel=$('#app-keyboard-portal'),field=$('#spelling-answer');
@@ -1067,14 +1120,14 @@
       area.querySelector('.hint')?.remove();
       if(area.querySelector('.danger'))area.querySelector('.danger').textContent='再看一眼参考答案，稍后可以重练。';
       next.onclick=()=>{
-        const correct=!!area.querySelector('.success')&&!session.sentenceFailed&&!session.skipped;
+        const correct=!(t==='context'&&session.sentenceFailed&&session.firstSentenceAnswer===undefined)&&C.grade(w,t,session.firstSentenceAnswer??session.answer,session)===true;
         session={queue:session.queue,index:session.index+1,started:Date.now(),answer:'',revealed:false,definitionMode,
           drill:true,results:[...(session.results||[]),{correct}]};
         renderReview();
       };
     }
     if(!special)document.querySelectorAll('[data-rating]').forEach(b=>b.onclick=()=>safe(()=>{
-      const now=Date.now(),result=second?C.recallResult(w,session.firstChoice.answer,session.answer):null;
+      const now=Date.now(),result=second?C.recallResult(w,session.firstChoice.answer,session.answer,session):null;
       const rating=session.skipped?'again':result&&!result.passed?(result.meaning?'good':'again'):b.dataset.rating;
       const isNewAdmission=session.admittedIds?.has(w.id)&&!Number.isFinite(w.introducedAt);
       const review={...w.review,[task.type]:C.scheduleFor(w,task.type,rating,now)};
@@ -1084,8 +1137,7 @@
       // 客观判分与自评分别保存。组句重试按照首次提交统计。
       const scored=C.questionFor(w,task.type);
       if(!session.skipped&&scored.answer!=null){
-        entries[0].correct=session.accepted===true?true:second?result.meaning:task.type==='context'?C.matchesSentence(entries[0].answer,scored.answer):
-          task.type==='pos'&&scored.multiple?C.matchesAllAnswers(session.answer,scored.answers):C.matchesAnswer(session.answer,scored.answer);
+        entries[0].correct=second?result.meaning:!(t==='context'&&session.sentenceFailed&&session.firstSentenceAnswer===undefined)&&C.grade(w,task.type,entries[0].answer,session);
       }
       if(second){
         const posRating=result.pos?(result.passed?rating:'good'):'again';
@@ -1101,7 +1153,7 @@
       }
       commit({...state,plan:completed?{...state.plan,reviewCompletedAt:now}:state.plan,words:state.words.map(x=>x.id===w.id?updated:x),logs:[...state.logs,...entries]});
       (session.results??=[]).push(...entries.map(({correct,rating})=>({correct:!!correct,rating})));
-      delete session.firstChoice;delete session.skipped;delete session.accepted;
+      delete session.firstChoice;delete session.retried;delete session.skipped;delete session.accepted;delete session.overrides;
       dismissKeyboard();session.index++;session.answer='';session.revealed=false;session.puzzle=null;session.puzzleKey=null;session.choiceKey=null;session.choiceOptions=null;session.choiceSelected=[];session.sentenceFailed=false;session.sentenceHintOpen=false;session.sentenceHintUsed=false;session.firstSentenceAnswer=undefined;session.spellUpper=false;session.symbols=false;session.cursor=0;session.started=Date.now();renderReview();
     }));
     if(keepScroll&&t==='context'&&!session.revealed)scheduleCheckpoint();else persistSession();
@@ -1221,6 +1273,54 @@
     if(section.querySelector('#cloud-logout'))section.querySelector('#cloud-logout').onclick=()=>{cloudSync.logout();if(window.VocabProfile?.changed()){window.VocabProfile.restart();return;}renderSettings();notice('已退出同步账号，本机词库仍然保留。');};
     return section;
   }
+  function showAnswerRules(){
+    const d=document.createElement('dialog');d.id='answer-rules';
+    d.innerHTML='<div class="dialog-head"><h2>个人答案</h2><button class="button">关闭</button></div><p class="report-note">移除后，下次练习按原答案判断。已保存的成绩不变。</p><section></section>';
+    d.querySelector('button').onclick=()=>d.close();d.onclose=()=>d.remove();
+    const list=d.querySelector('section');
+    function draw(){
+      list.replaceChildren();
+      for(const word of state.words)for(const [kind,record] of Object.entries(word.answerRules||{})){
+        if(record.scope!==C.ruleScope(word,kind))continue;
+        const row=document.createElement('details'),title=document.createElement('summary'),desc=document.createElement('p');
+        title.textContent=word.word+' · '+label(kind)+' · '+record.answers.length+' 条';
+        const q=C.questionFor(word,kind);
+        desc.textContent=q.prompt+'\n参考答案 · '+q.answer.split('|').join(' / ');
+        row.append(title,desc);
+        for(const answer of record.answers){
+          const block=document.createElement('div'),value=document.createElement('span'),del=document.createElement('button');
+          block.className='rule-row';value.textContent=answer.split('|').join(' / ');
+          del.className='button quiet';del.textContent='移除';
+          del.onclick=()=>{
+            if(!confirm('移除这个个人答案？已经评分的练习不变。'))return;
+            try{saveAlternative(word,kind,answer,false);draw()}catch(e){d.querySelector('.report-note').textContent=e.message}
+          };
+          block.append(value,del);row.append(block);
+        }
+        list.append(row);
+      }
+      if(!list.childElementCount)list.textContent='还没有个人答案。答题后打开「核对答案」，选择「以后也接受」。';
+    }
+    draw();document.body.append(d);d.showModal();
+  }
+  // 只为题干和原答案均吻合的旧反馈提供一键采纳。管理员的自由文本不能直接成为判分规则。
+  function offerReportedAnswer(box,r,current){
+    if(r.status!=='corrected'||!r.reply||!['transfer','morphology','spelling'].includes(r.kind))return;
+    const q=C.questionFor(current,r.kind);
+    if(!q.prompt||!q.answer||typeof r.question!=='string')return;
+    // 拼写反馈按用户当时看到的题面核对，兼容汉译、英文和双语模式。
+    const prompts=r.kind==='spelling'?['zh','en','both'].map(mode=>window.VocabReviewView.definitionText(C,current,mode)):[q.prompt];
+    const prefix=prompts.flatMap(prompt=>[q.answer,q.answer.split('|').join(' / ')].map(ref=>current.word+'\n'+prompt+'\n参考答案 · '+ref+'\n我的回答 · ')).find(p=>r.question.startsWith(p));
+    if(!prefix)return;
+    const answer=r.question.slice(prefix.length);
+    if(['未作答','已跳过'].includes(answer)||!C.validAlternative(current,r.kind,answer)||C.acceptedByUser(current,r.kind,answer))return;
+    const button=document.createElement('button');button.className='button';button.textContent='以后也接受我的回答';
+    button.onclick=()=>{
+      if(!confirm('请先核对管理员回复。确定把“'+answer+'”作为这道题的个人答案？不追溯旧成绩。'))return;
+      try{saveAlternative(current,r.kind,answer,true);button.disabled=true;button.textContent='已加入个人答案'}catch(e){button.textContent=e.message}
+    };
+    box.append(button);
+  }
   async function showMyReports(){
     const d=document.createElement('dialog');d.id='my-feedback';
     d.innerHTML='<div class="dialog-head"><h2>我的反馈</h2><button class="button">关闭</button></div><section>正在读取…</section>';
@@ -1235,7 +1335,7 @@
         info.textContent=[new Date(r.created_at).toLocaleString(),r.question,r.issue,r.reply?'管理员回复 · '+r.reply:''].filter(Boolean).join('\n');
         box.append(title,info);
         const current=state.words.find(w=>C.key(w.word)===C.key(r.word));
-        if(current&&r.reply){const button=document.createElement('button');button.className='button';button.textContent='对照回复修改我的词条';button.onclick=()=>{d.close();editWord(current)};box.append(button)}
+        if(current&&r.reply){offerReportedAnswer(box,r,current);const button=document.createElement('button');button.className='button';button.textContent='对照回复修改我的词条';button.onclick=()=>{d.close();editWord(current)};box.append(button)}
         target.append(box);
       }
     }catch(error){target.textContent=error.message}
@@ -1251,6 +1351,7 @@
     vocabularyPanel.innerHTML='<h2>总词库与生成记录</h2><p id="vocabulary-upload-state" role="status" aria-live="polite"></p><div class="actions"><button class="button" id="upload-generated-vocabulary">补传本机生成记录</button><button class="button" id="browse-shared-vocabulary">浏览共享总词库</button></div>';
     $('#view').append(vocabularyPanel);
     const feedback=document.createElement('button');feedback.className='button';feedback.textContent='我的反馈';feedback.id='my-reports';feedback.onclick=showMyReports;vocabularyPanel.append(feedback);
+    const rules=document.createElement('button');rules.className='button';rules.id='my-answer-rules';rules.textContent='个人答案';rules.onclick=showAnswerRules;vocabularyPanel.append(rules);
     const paintVocabulary=()=>{const node=$('#vocabulary-upload-state');if(!node)return;const status=cloudSync.vocabularyStatus();node.textContent=status.message+' 待上传 '+status.pending+' 条。';};
     window.CijianVocabularyStatusUpdate=paintVocabulary;paintVocabulary();
     $('#upload-generated-vocabulary').onclick=async()=>{try{contentEditor.backfillGenerated();await cloudSync.flushGenerated();paintVocabulary();}catch(error){notice(error.message,true);}};

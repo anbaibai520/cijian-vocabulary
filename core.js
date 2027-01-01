@@ -77,6 +77,7 @@
     if([0,1,2].includes(input.review?.pos?.passes))out.review.pos.passes=input.review.pos.passes;
     // 仅保留可序列化的来源说明；不渲染第三方 HTML。
     out.references = Array.isArray(input.references) ? input.references.slice(0, 20).filter(x => x && typeof x.label === 'string').map(x => ({label:x.label.slice(0,500), url:String(x.url || '').slice(0,2000), license:String(x.license || '').slice(0,500)})) : [];
+    restoreRules(out,input.answerRules);
     return out;
   }
   /** 基础启发式调度，并非经过个体校准的记忆概率。每种能力独立安排时间。 */
@@ -115,9 +116,74 @@
   function needsPosStep(word,type){
     return type==='meaning'&&rawMeaning(word)<2&&posPasses(word)<2;
   }
-  function recallResult(word,meaningAnswer,posAnswer){
-    const meaning=matchesAnswer(meaningAnswer,questionFor(word,'meaning').answer);
-    const pos=matchesAllAnswers(posAnswer,questionFor(word,'pos').answers);
+  // 个人纠错只对具体词条、题型、原题和原参考答案生效。保留原答案用于展示、复核和撤销。
+  const ruleTypes=['spelling','transfer','morphology','synonym','meaning','pos','context'];
+  function ruleScope(w,type){
+    if(!ruleTypes.includes(type))return '';
+    const q=questionFor(w,type);
+    return q.answer?JSON.stringify([w.word,w.meaning,w.pos,q.prompt,q.answer,type==='spelling'?w.definition:'']):'';
+  }
+  function ruleKey(type,answer){
+    const value=key(answer);
+    return type==='pos'?value.split('|').map(key).sort().join('|'):value;
+  }
+  function baseAnswer(w,type,answer){
+    const q=questionFor(w,type);
+    if(q.answer==null)return null;
+    if(type==='context')return matchesSentence(answer,q.answer);
+    if(type==='pos')return matchesAllAnswers(answer,q.answers);
+    return matchesAnswer(answer,q.answer);
+  }
+  function acceptedByUser(w,type,answer){
+    const record=w.answerRules?.[type];
+    return !!record&&record.scope===ruleScope(w,type)&&record.answers.some(a=>ruleKey(type,a)===ruleKey(type,answer));
+  }
+  function validAlternative(w,type,answer){
+    if(!ruleScope(w,type)||typeof answer!=='string'||!key(answer)||answer.length>500||baseAnswer(w,type,answer))return false;
+    if(type==='pos'){
+      const parts=answer.split('|').map(key);
+      if(parts.length!==questionFor(w,type).answers.length||parts.some(a=>!a)||new Set(parts).size!==parts.length)return false;
+    }
+    return true;
+  }
+  function restoreRules(w,saved){
+    if(!saved||typeof saved!=='object')return;
+    const rules={};
+    for(const type of ruleTypes){
+      const row=saved[type];
+      if(!Array.isArray(row?.answers)||row.scope!==ruleScope(w,type))continue;
+      const answers=[];
+      for(const value of row.answers.slice(0,12)){
+        if(validAlternative(w,type,value)&&!answers.some(a=>ruleKey(type,a)===ruleKey(type,value)))answers.push(value.trim());
+      }
+      if(answers.length)rules[type]={scope:row.scope,answers};
+    }
+    if(Object.keys(rules).length)w.answerRules=rules;
+  }
+  function withAlternative(w,type,answer,add,now=Date.now()){
+    if(!validAlternative(w,type,answer))throw Error('题目已变化或答案无效，请重新核对。');
+    const rules={...w.answerRules},scope=ruleScope(w,type);
+    const answers=(rules[type]?.scope===scope?rules[type].answers:[]).filter(a=>ruleKey(type,a)!==ruleKey(type,answer));
+    if(add){
+      if(answers.length>=12)throw Error('这道题已有 12 个替代答案，请先移除不需要的答案。');
+      answers.push(answer.trim());
+    }
+    if(answers.length)rules[type]={scope,answers};else delete rules[type];
+    const next={...w,updatedAt:now};
+    if(Object.keys(rules).length)next.answerRules=rules;else delete next.answerRules;
+    return next;
+  }
+  // 展示、评分、日志和两步解锁使用同一判定。跳过永远不能算作有效作答。
+  function grade(w,type,answer,session={}){
+    if(session.skipped)return false;
+    const original=baseAnswer(w,type,answer);
+    if(original!==false||!key(answer))return original;
+    return acceptedByUser(w,type,answer)||session.overrides?.[type]===true||
+      (session.accepted===true&&['spelling','transfer','synonym','morphology'].includes(type));
+  }
+  function recallResult(word,meaningAnswer,posAnswer,session={}){
+    const meaning=grade(word,'meaning',meaningAnswer,session);
+    const pos=grade(word,'pos',posAnswer,session);
     return {meaning,pos,passed:meaning&&pos};
   }
   function maskExample(word) {
@@ -367,5 +433,5 @@
     for(const w of incoming){if(seen.has(key(w.word))){skipped++;continue;}seen.add(key(w.word));words.push({...w,id:uid()});}
     return {words,skipped,added:words.length-existing.length};
   }
-  return {compactState,VERSION,DAY,TYPES,DAILY_TYPES,FIELDS,QUESTION_FIELDS,DEFAULT_PLAN,key,uid,formatPhonetic,conciseMeaning,normalizeWord,schedule,scheduleFor,rawMeaning,posPasses,meaningPasses,unlockedTypes,needsPosStep,recallResult,maskExample,questionFor,matchesAnswer,matchesAllAnswers,sentenceTiles,selectedSentence,matchesSentence,availableTypes,queue,shortReview,normalizePlan,statusOf,progressOf,posGroup,posGroups,posLabel,posLabels,studyPlan,parseDelimited,parseImport,validateBackup,mergeWords};
+  return {ruleScope,baseAnswer,acceptedByUser,validAlternative,withAlternative,grade,compactState,VERSION,DAY,TYPES,DAILY_TYPES,FIELDS,QUESTION_FIELDS,DEFAULT_PLAN,key,uid,formatPhonetic,conciseMeaning,normalizeWord,schedule,scheduleFor,rawMeaning,posPasses,meaningPasses,unlockedTypes,needsPosStep,recallResult,maskExample,questionFor,matchesAnswer,matchesAllAnswers,sentenceTiles,selectedSentence,matchesSentence,availableTypes,queue,shortReview,normalizePlan,statusOf,progressOf,posGroup,posGroups,posLabel,posLabels,studyPlan,parseDelimited,parseImport,validateBackup,mergeWords};
 });

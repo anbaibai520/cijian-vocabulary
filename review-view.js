@@ -135,10 +135,14 @@
   function html(C,w,t,session){
     const paired=t==='pos'&&session.firstChoice?.index===session.index&&Boolean(session.firstChoice);
     const first=!session.drill&&t==='meaning'&&C.needsPosStep(w,t);
-    const outcome=paired&&session.revealed?C.recallResult(w,session.firstChoice.answer,session.answer):null;
+    const outcome=paired&&session.revealed?C.recallResult(w,session.firstChoice.answer,session.answer,session):null;
     const steps=first?' · 1/2':paired?' · 2/2':'';
-    const summary=outcome?`<section class="recall-summary"><p>词义 ${outcome.meaning?'✓':'✗'}　${esc(C.questionFor(w,'meaning').answer)}</p><p>词性 ${outcome.pos?'✓':'✗'}　${esc(C.posLabels(w.pos).join(' / '))}</p>${!outcome.meaning?`<p>你选的词义 · ${esc(session.firstChoice.answer)}</p>`:''}</section>`:'';
-    const q=C.questionFor(w,t),revealed=session.revealed,result=revealed&&session.skipped?false:revealed&&session.accepted===true&&['spelling','transfer','synonym','morphology'].includes(t)?true:outcome?outcome.passed:revealed&&q.answer!==null?(t==='context'?C.matchesSentence(session.answer,q.answer):t==='pos'&&q.multiple?C.matchesAllAnswers(session.answer,q.answers):C.matchesAnswer(session.answer,q.answer)):null,now=Date.now(),mode=['zh','en','both'].includes(session.definitionMode)?session.definitionMode:'both';
+    const summary=outcome?`<section class="recall-summary"><p>词义 ${outcome.meaning?'✓':'✗'}　${esc(C.questionFor(w,'meaning').answer)}</p><p>词性 ${outcome.pos?'✓':'✗'}　${esc(C.posLabels(w.pos).join(' / '))}</p>${!C.baseAnswer(w,'meaning',session.firstChoice.answer)?`<p>你选的词义 · ${esc(session.firstChoice.answer)}</p>`:''}${!C.baseAnswer(w,'pos',session.answer)?`<p>你选的词性 · ${esc(session.answer.split('|').join(' / '))}</p>`:''}</section>`:'';
+    const q=C.questionFor(w,t),revealed=session.revealed,result=outcome?outcome.passed:revealed?C.grade(w,t,session.answer,session):null,now=Date.now(),mode=['zh','en','both'].includes(session.definitionMode)?session.definitionMode:'both';
+    const manual=!!(session.accepted||session.overrides?.[t]||paired&&session.overrides?.meaning);
+    const personal=revealed&&!session.skipped&&(C.acceptedByUser(w,t,session.answer)||paired&&C.acceptedByUser(w,'meaning',session.firstChoice.answer));
+    // 允许纠正首次提交的排序误判。看过答案后重试，仍按第一次作答安排复习。
+    const failed=t==='context'&&!!session.sentenceFailed&&(session.firstSentenceAnswer===undefined||!C.grade(w,t,session.firstSentenceAnswer,session));
     const identity=['meaning','pos'].includes(t);
     // 词义题的汉译、词性题的词性已在参考答案中，不在上面重复。
     const meaning=paired?summary:t==='usage'||(revealed&&t==='pos')?definitionHTML(C,w,mode):
@@ -150,7 +154,7 @@
     if(!revealed){
       input=['meaning','pos'].includes(t)?choices(C,w,t,session,q):['spelling','usage','morphology','synonym','transfer'].includes(t)?keyboard(w,session,t):t==='context'?tiles(C,w,session):`<form id="answer-entry" class="answer-entry"><label class="answer-label">${t==='usage'?'你的新句子':'你的回答'}<textarea id="answer" rows="${t==='usage'?3:2}" maxlength="4000" placeholder="${t==='usage'?'试着用这个词表达一件自己的事':'尝试填写答案'}" enterkeyhint="${t==='usage'?'enter':'done'}" autocapitalize="none" autocomplete="off" spellcheck="false">${esc(session.answer)}</textarea></label><button type="submit" class="button primary" id="reveal">提交并查看答案</button></form>`;
     }
-    const feedback=revealed?`<section class="rating-area" aria-label="选择记忆程度">${result===false?`<p class="danger">${session.skipped?'已跳过，请选择“忘记”安排复习。':t==='context'?'与原句顺序不同，本轮按“忘记”记录。':outcome&&outcome.meaning!==outcome.pos?'答对的一项按正确记录，忘记只计入错项。':'答案未匹配，请选择“忘记”。'}</p>`:result===true?`<p class="success">${session.sentenceFailed?'本次已排对，本轮看过答案，请按“忘记”记录。':session.accepted?'本题已改判正确':'答案匹配'}</p>`:''}${t==='context'&&result===false?'<button type="button" class="button" id="retry-sentence">再排一次</button>':''}${t==='usage'?'<p class="hint">词性、搭配、表达意思都正确吗？会认但不会用时选模糊。</p>':''}<div class="ratings">${[['again','忘记'],['hard','模糊'],['good','正确'],['easy','轻松']].map(([rating,name])=>`<button type="button" class="button ${((result===false||session.sentenceFailed)?rating==='again':result===true?rating==='good':false)?'primary recommended-rating':''}" data-rating="${rating}" ${(result===false||t==='context'&&session.sentenceFailed)&&rating!=='again'?'disabled':''}><span>${name}${((result===false||session.sentenceFailed)&&rating==='again'||result===true&&!session.sentenceFailed&&rating==='good')?' · 推荐':''}</span><small>${interval(C.scheduleFor(w,paired&&outcome?.meaning&&!outcome?.pos?'pos':paired?'meaning':t,rating,now).due-now)}</small></button>`).join('')}</div></section>`:'';
+    const feedback=revealed?`<section class="rating-area" aria-label="选择记忆程度">${result===false?`<p class="danger">${session.skipped?'已跳过，请选择“忘记”安排复习。':t==='context'?'与原句顺序不同，本轮按“忘记”记录。':outcome&&outcome.meaning!==outcome.pos?'答对的一项按正确记录，忘记只计入错项。':'答案未匹配，有疑问可点“核对答案”。'}</p>`:result===true?`<p class="success">${failed?'本次已排对，本轮看过答案，请按“忘记”记录。':manual?'本题已改判正确':personal?'已匹配个人答案':'答案匹配'}</p>`:''}${t==='context'&&result===false?'<button type="button" class="button" id="retry-sentence">再排一次</button>':''}${t==='usage'?'<p class="hint">词性、搭配、表达意思都正确吗？会认但不会用时选模糊。</p>':''}<div class="ratings">${[['again','忘记'],['hard','模糊'],['good','正确'],['easy','轻松']].map(([rating,name])=>`<button type="button" class="button ${((result===false||failed)?rating==='again':result===true?rating==='good':false)?'primary recommended-rating':''}" data-rating="${rating}" ${(result===false||t==='context'&&failed)&&rating!=='again'?'disabled':''}><span>${name}${((result===false||failed)&&rating==='again'||result===true&&!failed&&rating==='good')?' · 推荐':''}</span><small>${interval(C.scheduleFor(w,paired&&outcome?.meaning&&!outcome?.pos?'pos':paired?'meaning':t,rating,now).due-now)}</small></button>`).join('')}</div></section>`:'';
     const relevant=t==='pos'?[]:t==='morphology'?[['词族与词形',w.family]]:t==='synonym'?[['近义词辨析',w.synonyms]]:t==='usage'?[['搭配',w.collocations],['参考原句',w.example]]:t==='context'||t==='transfer'?[['例句',w.example],['搭配',w.collocations]]:[['完整汉译',C.conciseMeaning(w.meaning)!==w.meaning?w.meaning:''],['英文释义',w.definition],['原文例句',w.example]];
     const notes=revealed&&relevant.some(([,text])=>text)?`<details class="review-notes"><summary>展开本题笔记</summary>${relevant.filter(([,text])=>text).map(([title,text])=>`<section><h3>${title}</h3><p>${esc(text)}</p></section>`).join('')}</details>`:'';
     const response=revealed&&session.answer?`<details class="review-response"><summary>查看我的回答</summary><p>${esc(session.answer)}</p></details>`:'';
@@ -275,12 +279,19 @@
     if(Array.isArray(session.results))next.results=session.results.slice(0,index*2).map(r=>({correct:!!r?.correct,rating:r?.rating}));
     if(Array.isArray(session.unlockedIds))next.unlockedIds=session.unlockedIds.filter(id=>byId.has(id));
     if(same){
-      for(const name of ['answer','skipped','revealed','choiceKey','choiceOptions','choiceSelected','puzzle','puzzleKey','sentenceFailed','sentenceHintOpen','sentenceHintUsed','firstSentenceAnswer','spellUpper','symbols','cursor'])if(session[name]!==undefined)next[name]=session[name];
+      for(const name of ['answer','skipped','revealed','choiceKey','choiceOptions','choiceSelected','puzzle','puzzleKey','sentenceFailed','sentenceHintOpen','sentenceHintUsed','firstSentenceAnswer','retried','spellUpper','symbols','cursor'])if(session[name]!==undefined)next[name]=session[name];
       if(C.needsPosStep(word,task.type)){
         if(session.firstChoice?.index===index&&typeof session.firstChoice.answer==='string'&&session.firstChoice.answer.length<=500)next.firstChoice=session.firstChoice;
         else if(next.revealed||next.choiceKey?.endsWith?.(':pos')){next.revealed=false;next.answer='';next.choiceKey=null;}
       }
       if(typeof next.answer!=='string'||next.answer.length>4000)return null;
+      if(next.revealed&&!next.skipped&&next.answer.trim()&&session.overrides){
+        for(const kind of next.firstChoice?['meaning','pos']:[task.type]){
+          const answer=kind==='meaning'&&next.firstChoice?next.firstChoice.answer:next.answer;
+          if(session.overrides[kind]===true&&C.key(answer)&&C.baseAnswer(word,kind,answer)===false)
+            (next.overrides??={})[kind]=true;
+        }
+      }
       if(next.revealed&&!next.skipped&&next.answer.trim()&&session.accepted===true&&['spelling','transfer','synonym','morphology'].includes(task.type))next.accepted=true;
       if(next.choiceOptions&&(!Array.isArray(next.choiceOptions)||next.choiceOptions.some(value=>typeof value!=='string')))return null;
       if(next.choiceSelected&&(!Array.isArray(next.choiceSelected)||next.choiceSelected.some(value=>!next.choiceOptions?.includes(value))))return null;
@@ -298,5 +309,5 @@
   }
   return {choices,snapshot,restore};
   }
-  return {html,promptHTML,keyboard,interval,editAnswer,keyboardKeys,practiceSession,sentenceDropPosition,conciseExplanation,bindPointerKeys};
+  return {html,definitionText,promptHTML,keyboard,interval,editAnswer,keyboardKeys,practiceSession,sentenceDropPosition,conciseExplanation,bindPointerKeys};
 });

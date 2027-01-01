@@ -105,7 +105,7 @@ const demoPractice = {
     if(round.index>=round.queue.length)return null;
     const {index,wrongIds,answer,revealed}=round;
     const tasks=round.queue.map(({id,sentence,word,answer,options})=>({id,sentence,word,answer,options}));
-    return {index,wrongIds:[...wrongIds],answer,revealed,tasks};
+    return {index,wrongIds:[...wrongIds],answer,revealed,tasks,skipped:!!round.skipped,accepted:round.overrides?.synonym===true};
   }
   function restore(saved,rows){
     if(!saved||!Array.isArray(saved.tasks)||!saved.tasks.length||saved.tasks.length>10)return null;
@@ -118,12 +118,14 @@ const demoPractice = {
       seen.add(row.id);queue.push({...row,options:task.options});
     }
     if(new Set(wrongIds).size!==wrongIds.length||wrongIds.some(id=>!queue.slice(0,index).some(q=>q.id===id)))return null;
-    return {special:queue[0].kind,queue,index,wrongIds,answer,revealed};
+    return {special:queue[0].kind,queue,index,wrongIds,answer,revealed,skipped:!!saved.skipped,
+      overrides:{synonym:!!(revealed&&!saved.skipped&&answer.trim()&&saved.accepted===true)}};
   }
   function advance(C,round){
     const item=round.queue[round.index];
     if(!item||!round.revealed)return;
-    if(!C.matchesAnswer(round.answer,item.answer))round.wrongIds.push(item.id);
+    if(round.skipped||(!round.overrides?.synonym&&!C.matchesAnswer(round.answer,item.answer)))round.wrongIds.push(item.id);
+    delete round.skipped;delete round.overrides;
     round.index++;round.answer='';round.revealed=false;round.cursor=0;round.spellUpper=false;round.symbols=false;
   }
   function readyGroups(C,words,sets){
