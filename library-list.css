@@ -397,3 +397,18 @@
  .is-reviewing .review-card[data-review-type="spelling"] .review-primary h1.compact-heading{font-size:16px;line-height:1.4!important}
  .is-reviewing .review-primary .review-full{margin-block:0}
 }
+
+.home-study-controls .batch-pick{display:flex;align-items:center;gap:12px;min-width:0}
+.batch-pick label{display:flex;align-items:center;gap:5px;font-size:13px;white-space:nowrap;color:var(--muted)}
+.batch-pick #review-size{width:5em;min-height:44px;padding:6px;text-align:center;font-size:16px}
+.home-study-controls .batch-pick .short-round{flex:1;min-width:0;padding-inline:6px}
+.next-abilities{white-space:pre-line;line-height:1.8}
+body.has-app-keyboard .review-card #spelling-answer.inline-answer{
+ display:inline-block;vertical-align:baseline;width:auto;min-width:6ch;max-width:100%;min-height:1.45em;max-height:4.6em;
+ overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 3px;padding:0 4px;
+ color:var(--accent);font:inherit;line-height:1.35;border:0;border-bottom:2px solid currentColor;
+ border-radius:0;background:transparent!important;box-shadow:none!important;backdrop-filter:none!important
+}
+.inline-answer #spelling-text{display:inline;white-space:pre-wrap}
+.question-tools #skip-input{display:flex;gap:4px;align-items:center;min-height:44px;padding:4px 6px;font-size:13px;white-space:nowrap;color:var(--accent);box-shadow:none!important;background:transparent!important}
+#question-audit [hidden]{display:none!important}

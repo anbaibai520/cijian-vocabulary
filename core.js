@@ -173,7 +173,20 @@
     if(QUESTION_FIELDS[type]) {const [p,a]=QUESTION_FIELDS[type];return {prompt:w[p],answer:w[a]};}
     return {prompt:type==='meaning'?w.word:type==='spelling'?conciseMeaning(w.meaning):type==='context'?maskExample(w):`用「${w.word}」写一句与你有关的新句子`,answer:type==='meaning'?conciseMeaning(w.meaning):type==='usage'?null:w.word};
   }
-  function matchesAnswer(answer, expected) { return expected.split('|').filter(value=>key(value)).some(value=>key(value)===key(answer)); }
+  // 只收录明确等价的拼写。不能全局替换 s/z 或忽略词尾，否则会放过真实拼写错误。
+  const spellingVariants=new Map();
+  for(const pair of ['analyse analyze','analysed analyzed','analysing analyzing','analyser analyzer',
+    'organise organize','organised organized','organisation organization','recognise recognize','realise realize',
+    'optimise optimize','customise customize','apologise apologize','summarise summarize','emphasise emphasize',
+    'colour color','favourite favorite','behaviour behavior','centre center','theatre theater',
+    'neighbour neighbor','honour honor','labour labor','travelling traveling','travelled traveled','grey gray',
+    'catalogue catalog','dialogue dialog','defence defense','offence offense','judgement judgment','cancelled canceled']){
+    const [a,b]=pair.split(' ');spellingVariants.set(a,b);spellingVariants.set(b,a);
+  }
+  function matchesAnswer(answer,expected){
+    const typed=key(answer);
+    return !!typed&&expected.split('|').some(value=>key(value)===typed||spellingVariants.get(key(value))===typed);
+  }
   // 多选词性必须完整且不多选：只选中其中一项不能算正确。
   function matchesAllAnswers(answer, expected) {
     const selected=Array.isArray(answer)?answer:String(answer||'').split('|');
@@ -227,7 +240,7 @@
   }
   // 短轮只挑选本次练习，不改到期日。每个词取最早到期的一项。
   // 当天尚未练的词优先，练过的词先选间隔最久的，避免连续几轮重复同一组。
-  function shortReview(tasks,logs=[],now=Date.now(),resume=false){
+  function shortReview(tasks,logs=[],now=Date.now(),resume=false,count=10){
     const last=new Map(),first=new Map();
     for(const log of logs)if(log&&sameDay(log.time,now)&&log.time<=now)
       last.set(log.wordId,Math.max(last.get(log.wordId)??0,log.time));
@@ -236,7 +249,8 @@
     // 正在作答的题必须留在原位，选择、已输入内容和词性第二步都与它绑定。
     const head=resume&&rows.length?[rows.shift()]:[];
     rows.sort((a,b)=>(last.get(a.id)??-1)-(last.get(b.id)??-1)||a.due-b.due);
-    return head.concat(rows.slice(0,10-head.length));
+    const size=Number.isSafeInteger(count)&&count>0?count:10;
+    return head.concat(rows.slice(0,size-head.length));
   }
   function normalizePlan(input={}){
     const number=(value,fallback,min,max)=>Number.isInteger(Number(value))?Math.min(max,Math.max(min,Number(value))):fallback;

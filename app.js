@@ -180,6 +180,7 @@
       <label>问题类型<select name="category"><option>答案有误</option><option>选项重复或歧义</option><option>释义或词性</option><option>例句或汉译</option><option>界面与操作</option><option>其他</option></select></label>
       <p class="report-preview"></p>
       <label>问题或建议改法<textarea name="issue" maxlength="400" rows="3" placeholder="请勿填写个人信息"></textarea></label>
+      <button type="button" class="button" data-accept>本题改判正确</button>
       <button type="button" data-edit class="button">修改我的词条</button>
       <section class="audit-result" role="status"></section>
       <p class="report-note">提交给管理员会发送上方题目、单词和说明。AI 核查独立进行，可能消耗额度。</p>
@@ -197,6 +198,13 @@
     const preview=[word.word,question.prompt,question.options?.length?'选项 · '+display(question.options):'', '参考答案 · '+display(question.answer),'我的回答 · '+(display(session.answer)||'未作答')].filter(Boolean).join('\n');
     form.querySelector('.report-preview').textContent=preview;
     const send=form.querySelector('[data-report]'),edit=form.querySelector('[data-edit]');
+    const accept=form.querySelector('[data-accept]');
+    accept.hidden=special||!['spelling','transfer','morphology','synonym'].includes(type)||session.skipped||!session.answer?.trim()||C.matchesAnswer(session.answer,q.answer);
+    accept.textContent=session.accepted?'撤销本题改判':'本题改判正确';
+    accept.onclick=()=>{
+      if(accept.hidden||!session?.revealed||item!==session.queue[session.index])return;
+      session.accepted=!session.accepted;dialog.close();renderReview();
+    };
     send.disabled=false;send.textContent='提交给管理员';
     edit.hidden=!word.id||!wordById(word.id);
     edit.onclick=()=>{dialog.close();editWord(wordById(word.id));};
@@ -277,27 +285,41 @@
     const shine=el._shine=el.animate([{'--press-light':light},{'--press-light':0}],{duration:320,easing:'ease-out'});
     shine.onfinish=()=>{if(el._shine===shine){el.classList.remove('lit-glass');el._shine=null;}};
   },{passive:true});
+  // 已开的小组也可扩容。当前题放首位，跳过本组已评过的词，绝不提前拉入未到期的题。
+  function remainingReview(saved){
+    if(saved.admittedIds.size)return [];
+    const pending=saved.queue.slice(saved.index);
+    if(!saved.shortScope)return pending;
+    const seen=new Set(saved.queue.map(task=>task.id));
+    const more=C.studyPlan(state.words,state.logs,Date.now(),state.plan,saved.shortScope).tasks;
+    return pending.concat(more.filter(task=>!seen.has(task.id)));
+  }
+  function reviewSize(){
+    try{const n=Number((window.VocabProfile||localStorage).getItem('cijian-review-size'));if(Number.isSafeInteger(n)&&n>0)return n;}catch{}
+    return 20;
+  }
   function studyPlanHTML(planned,upcoming,overall){
     // 完整做完一轮后，当天允许衔接新词，刚到期的旧词继续保留在复习计划中。
     const hasSelectedReview=planned.tasks.length>0,hasAnyReview=overall.tasks.length>0,nextGroup=overall.canStartNew,defaultBatch=Math.max(1,Math.min(planned.plan.newPerDay||8,overall.remainingNew||1));
     const pending=window.VocabSession.restore(window.VocabStorage.loadSession(),state.words);
-    const pool=pending?(pending.admittedIds.size?[]:pending.queue.slice(pending.index)):planned.tasks;
-    const shortCount=pool.length>10?Math.min(10,new Set(pool.map(q=>q.id)).size):0;
-    const shortAction=shortCount?`<button type="button" class="button short-round ${!pending&&!nextGroup?'primary':''}" id="short-review">${pending?'从当前题接着练':'先复习'} ${shortCount} 个词</button>`:'';
+    const pool=pending?remainingReview(pending):planned.tasks;
+    const available=new Set(pool.map(q=>q.id)).size;
+    const shortCount=available>1&&pool.length>1?Math.min(pending?.batchSize||reviewSize(),available):0;
+    const shortAction=shortCount?`<div class="batch-pick"><label>本轮 <input type="number" inputmode="numeric" id="review-size" min="1" max="${available}" value="${shortCount}" required aria-label="本轮复习词数"> / ${available} 词</label><button type="button" class="button short-round ${!pending&&!nextGroup?'primary':''}" id="short-review">${pending?'从当前题分组':'按词复习'}</button></div>`:'';
     // 结束本轮只释放断点。已评分项在评分时就已写入，未评分项不更动到期时间。
     const endAction=pending?`<details class="end-round"><summary>本轮到此结束</summary>
       <p>已完成 ${pending.index} 项，成绩保留。剩余 ${pending.queue.length-pending.index} 项留待下次，当前未评分的答案会清空。</p>
       <button type="button" class="button" id="end-round">确认结束本轮</button></details>`:'';
     const mainAction=pending?`<button class="button primary home-start" id="resume-review">继续上次练习 <small>${pending.index+1} / ${pending.queue.length}</small></button>`:nextGroup?`<div class="next-group-control"><label>本组新词 <input id="next-group-size" type="number" min="1" max="${Math.min(overall.waitingWords,overall.remainingNew)}" value="${Math.min(defaultBatch,overall.waitingWords)}"> 个</label><button class="button primary home-next-group" id="start-next-group">开始新词 · 先测词义 <span>→</span></button></div>`:hasSelectedReview?`<button class="button ${shortCount?'':'primary'} home-start" id="start-review">${shortCount?'全部复习 · '+planned.tasks.length+' 项':'开始到期复习'} <span>→</span></button>`:hasAnyReview?`<button class="button home-start" id="show-all-review">还有其他到期练习</button>`:overall.waitingWords>0?`<button class="button home-start" disabled>今日新词已达上限</button>`:`<button class="button home-start" disabled>${upcoming.length?'等待下次复习':'今日计划已完成'}</button>`;
     if(!state.words.length)return '<section class="study-plan-card home-study-card intro-plan"><div><span class="eyebrow">TODAY’S PLAN</span><h2>从第一个单词开始</h2><div>输入英文，自动匹配释义。学过的词会按进度安排复习。</div></div><button class="button primary" id="home-add-word">＋ 添加第一个单词</button></section>';
-    const activeTasks=pending?pending.queue.slice(pending.index):nextGroup?[]:shortCount?C.shortReview(planned.tasks,state.logs):planned.tasks;
+    const activeTasks=pending?pending.queue.slice(pending.index):nextGroup?[]:shortCount?C.shortReview(planned.tasks,state.logs,Date.now(),false,shortCount):planned.tasks;
     const samples=state.logs.slice(-80).filter(r=>r.elapsed>=1000&&r.elapsed<90000);
     const seconds=samples.length?samples.reduce((n,r)=>n+r.elapsed,0)/1000/samples.length:12;
-    const estimate=activeTasks.length?'<small class="time-remaining">'+(pending?'本轮剩余 ':shortCount?'短轮 ':'本轮 ')+activeTasks.length+' 项 · 预计 '+Math.max(1,Math.ceil(activeTasks.length*seconds/60))+' 分钟</small>':'';
-    const title=pending?'上次练习尚未完成':nextGroup?'可以开始新词学习':shortCount?'先从 '+shortCount+' 个词开始':hasAnyReview?'今天有到期复习':upcoming.length?'本轮已完成，等待下次复习':'今天的计划已完成';
+    const estimate=activeTasks.length?'<small class="time-remaining" data-seconds="'+seconds+'">'+(pending?'本轮剩余 ':shortCount?'本组 ':'本轮 ')+activeTasks.length+' 项 · 预计 '+Math.max(1,Math.ceil(activeTasks.length*seconds/60))+' 分钟</small>':'';
+    const title=pending?'上次练习尚未完成':nextGroup?'可以开始新词学习':shortCount?'按词分组，每词一题':hasAnyReview?'今天有到期复习':upcoming.length?'本轮已完成，等待下次复习':'今天的计划已完成';
     const active=state.words.filter(w=>!w.draft&&Number.isFinite(w.introducedAt));
     const stages=[0,0,0];for(const w of active)stages[C.meaningPasses(w)]++;
-    const meter=`<div class="daily-meter"><div>今日新词 <b>${planned.newToday} / ${planned.plan.newPerDay}</b> · 还可学 ${Math.min(overall.waitingWords,overall.remainingNew)} 个</div><progress aria-label="今日新词" max="${planned.plan.newPerDay||1}" value="${Math.min(planned.newToday,planned.plan.newPerDay)}"></progress><div class="stage-track"><span>初测 ${stages[0]}</span>→<span>复测 ${stages[1]}</span>→<span>进阶 ${stages[2]}</span></div><small>复习不限量 · 词义和已标注的词性各过两次</small></div>`;
+    const meter=`<div class="daily-meter"><div>今日新词 <b>${planned.newToday} / ${planned.plan.newPerDay}</b> · 还可学 ${Math.min(overall.waitingWords,overall.remainingNew)} 个</div><progress aria-label="今日新词" max="${planned.plan.newPerDay||1}" value="${Math.min(planned.newToday,planned.plan.newPerDay)}"></progress><div class="stage-track"><span>初测 ${stages[0]}</span>→<span>复测 ${stages[1]}</span>→<span>进阶 ${stages[2]}</span></div><small>词义、已标注词性各过两次 · 复测间隔 30 分钟</small></div>`;
     return `<section class="study-plan-card home-study-card"><div><span class="eyebrow">TODAY'S PLAN</span><h2>${title}</h2><p>到期复习不设题量上限；每日计划只限制新词数量。</p>${upcoming.length?`<small>下一次到期：${date(Math.min(...upcoming))}</small>`:''}${meter}${estimate}</div><div class="plan-numbers">${nextGroup&&!pending&&hasSelectedReview?`<button id="start-review" class="due-link" aria-label="单独开始到期复习"><strong>${planned.tasks.length}</strong> 道到期复习 ↗</button>`:`<span><strong>${new Set(planned.tasks.map(q=>q.id)).size}</strong> 个词待复习</span>`}<span><strong>${practiceType==='all'?planned.doneToday:overall.tasks.length}</strong> ${practiceType==='all'?'项今日已练':'道全部到期'}</span><span><strong>${planned.waitingWords}</strong> 个等待安排</span></div><div class="home-study-controls">${pending?'':shortAction}<div class="home-action-row">${mainAction}<button type="button" class="home-add-word" id="home-add-word"><span class="home-add-icon">＋</span><span><small>COLLECT A WORD</small><strong>添加新词</strong></span></button></div>${pending?shortAction:''}${endAction}${practiceControlsHTML()}</div><details><summary>调整每日计划</summary><div class="plan-inputs"><label>每天新词<input id="plan-new" type="number" min="0" max="50" value="${planned.plan.newPerDay}"></label><button type="button" class="button" id="save-plan">保存计划</button></div><p class="hint">所有到期复习都会保留，不受每日新词上限和当天练习次数影响。</p></details></section>`;
   }
   let dueRefresh;
@@ -355,12 +377,22 @@
       renderToday();
       notice('已保留完成的成绩，剩余任务未计分。');
     });
+    const sizeInput=$('#review-size');
+    if(sizeInput)sizeInput.oninput=()=>{
+      const note=$('.time-remaining');
+      if(!note||$('#resume-review'))return;
+      const n=sizeInput.valueAsNumber;
+      note.textContent=sizeInput.validity.valid?'本组 '+n+' 项 · 预计 '+Math.max(1,Math.ceil(n*(Number(note.dataset.seconds)||12)/60))+' 分钟':'请输入 1 至 '+sizeInput.max+' 的整数';
+    };
     if($('#short-review'))$('#short-review').onclick=()=>{
+      if(!sizeInput.reportValidity())return;
+      const count=sizeInput.valueAsNumber;
+      if(sizeInput.value!==sizeInput.defaultValue)try{(window.VocabProfile||localStorage).setItem('cijian-review-size',String(count));}catch{}
       const saved=window.VocabSession.restore(window.VocabStorage.loadSession(),state.words);
-      if(!saved)return startShortReview(practiceType);
+      if(!saved)return startShortReview(practiceType,count);
       if(saved.admittedIds.size)return renderToday();
-      const remaining=saved.queue.slice(saved.index);
-      const portion=C.shortReview(remaining,state.logs,Date.now(),true);
+      const remaining=remainingReview(saved);
+      const portion=C.shortReview(remaining,state.logs,Date.now(),true,count);saved.batchSize=count;
       saved.shortScope=saved.shortScope||(remaining.every(t=>t.type===remaining[0].type)?remaining[0].type:'all');
       saved.queue=saved.queue.slice(0,saved.index).concat(portion);
       session=saved;renderReview();
@@ -379,8 +411,8 @@
       // 仅组题不写入“已学习”：退出本轮时不会把尚未作答的新词误判为完成。
       session={queue:tasks,index:0,revealed:false,started:now,answer:'',definitionMode,admittedIds:ids};renderReview();
     });
-    const refreshControls=()=>{const top=window.scrollY,amount=$('#next-group-size')?.value;
-      renderToday();if(amount&&$('#next-group-size'))$('#next-group-size').value=amount;requestAnimationFrame(()=>window.scrollTo({top,behavior:'auto'}));};
+    const refreshControls=()=>{const top=window.scrollY,amount=$('#next-group-size')?.value,chosen=$('#review-size')?.valueAsNumber;
+      renderToday();const size=$('#review-size');if(size&&chosen>0){size.value=Math.min(chosen,Number(size.max));size.oninput();}if(amount&&$('#next-group-size'))$('#next-group-size').value=amount;requestAnimationFrame(()=>window.scrollTo({top,behavior:'auto'}));};
     // 两个首页菜单共享同一浮层层级：打开一个时收起另一个，避免菜单相互覆盖。
     document.querySelectorAll('.home-choice').forEach(menu=>menu.addEventListener('toggle',()=>{delete menu.dataset.side;if(menu.open){document.querySelectorAll('.home-choice').forEach(other=>{if(other!==menu)other.open=false;});placeMenu();}}));
     document.querySelectorAll('[data-practice-type]').forEach(button=>button.onclick=()=>{practiceType=button.dataset.practiceType;refreshControls();});
@@ -760,11 +792,11 @@
           <button type="button" class="button primary" id="syn-next">${session.index+1===session.queue.length?'查看结果':'下一题 →'}</button>`:''}
       </article>`;
   }
-  function startShortReview(scope){
+  function startShortReview(scope,count=reviewSize()){
     const now=Date.now(),plan=C.studyPlan(state.words,state.logs,now,state.plan,scope);
-    const queue=C.shortReview(plan.tasks,state.logs,now);
+    const queue=C.shortReview(plan.tasks,state.logs,now,false,count);
     if(!queue.length){session=null;return renderToday();}
-    session={queue,index:0,revealed:false,started:now,answer:'',definitionMode,admittedIds:new Set(),shortScope:scope};
+    session={queue,index:0,revealed:false,started:now,answer:'',definitionMode,admittedIds:new Set(),shortScope:scope,batchSize:count};
     renderReview();
   }
   function renderReview(keepScroll=false,movedTile=null){
@@ -802,8 +834,8 @@
         $('.completion strong').after(note);
         if(remaining.length){
           const more=document.createElement('button');more.className='button';more.id='more-review';
-          more.textContent='再复习 '+C.shortReview(remaining,state.logs).length+' 个词';
-          more.onclick=()=>startShortReview(scope);
+          more.textContent='再复习 '+C.shortReview(remaining,state.logs,Date.now(),false,session.batchSize||reviewSize()).length+' 个词';
+          more.onclick=()=>startShortReview(scope,session.batchSize||reviewSize());
           $('#finish').before(more);
         }
       }
@@ -812,8 +844,17 @@
       const waiting=new Set(session.queue.filter(task=>['meaning','pos'].includes(task.type)&&wordById(task.id)&&C.meaningPasses(wordById(task.id))<2).map(task=>task.id));
       if(waiting.size){
         const info=document.createElement('p');
-        info.textContent=waiting.size+' 个词还需检测，30 分钟后可再次练习。连续两次通过即可解锁。';
+        const due=Math.min(...[...waiting].map(wordById).map(w=>w.review[C.unlockedTypes(w)[0]]?.due??Infinity));
+        info.textContent=waiting.size+' 个词还需检测，'+(due<=Date.now()?'现在可复测':'最早 '+date(due)+' 可复测')+'。词义和已标注的词性各连续通过两次后进阶。';
         $('.completion strong').after(info);
+      }
+      if(unlocked.size){
+        const lines=[];
+        for(const type of ['spelling','context','morphology','transfer']){
+          const due=[...unlocked].map(wordById).filter(w=>w&&C.unlockedTypes(w).includes(type)&&!w.review[type].attempts).map(w=>w.review[type].due);
+          if(due.length){const earliest=Math.min(...due);lines.push(label(type)+' · '+(earliest<=Date.now()?'现在可练':date(earliest)));}
+        }
+        if(lines.length){const info=document.createElement('p');info.className='next-abilities';info.textContent='新解锁项目最早可练时间\n'+lines.join('\n');$('.completion strong').after(info);}
       }
       if(advanced.length){
         const next=document.createElement('button');next.className='button primary';next.id='start-advanced';
@@ -961,9 +1002,19 @@
       const audio=$('.review-speak-prompt');
       if(audio){audio.textContent='▷ 朗读';$('.question-tools').insertBefore(audio,$('#report-question'));}
       const dock=document.createElement('section');dock.className='answer-dock';
-      const skip=$('#skip-input');dock.append(field);if(skip)dock.append(skip);
+      const skip=$('#skip-input');
+      // 只在真正有缺口的题干中移动同一个编辑器，避免重复答题框、重复按键和重绘整句。
+      const heading=$('.review-primary h1');
+      const gap=['transfer','morphology','synonym'].includes(t)&&heading&&
+        [...heading.childNodes].find(n=>n.nodeType===Node.TEXT_NODE&&/[_＿]{2,}/.test(n.data));
+      if(gap){
+        const match=/[_＿]{2,}/.exec(gap.data),blank=gap.splitText(match.index);
+        blank.splitText(match[0].length);blank.replaceWith(field);
+        field.classList.add('inline-answer');field.setAttribute('aria-label','填入空格的英文答案');
+        if(skip)$('.question-tools').insertBefore(skip,$('#report-question'));
+      }else{dock.append(field);if(skip)dock.append(skip);}
       const keys=document.createElement('div');keys.id='key-layout';
-      keys.append(...panel.childNodes);panel.append(dock,keys);
+      keys.append(...panel.childNodes);if(!gap)panel.append(dock);panel.append(keys);
       const fit=()=>{
         if(!field.isConnected)return;
         const viewRect=$('#view').getBoundingClientRect();
@@ -984,6 +1035,10 @@
         for(let i=0;i<=chars.length;i++){if(i===session.cursor){const caret=document.createElement('span');caret.className='spell-caret';caret.textContent='▏';fragment.append(caret);}if(i<chars.length){const char=document.createElement('span');char.textContent=chars[i];char.dataset.char=String(i);fragment.append(char);}}
         answerHost.replaceChildren(fragment);
         const caret=answerHost.querySelector('.spell-caret'),box=$('#spelling-answer');
+        if(box.classList.contains('inline-answer')&&caret){
+          const view=$('#view'),r=box.getBoundingClientRect(),bounds=view.getBoundingClientRect();
+          if(r.bottom>bounds.bottom-6||r.top<bounds.top+45)view.scrollTop+=r.top-bounds.top-Math.max(52,bounds.height/2);
+        }
         if(caret&&box.scrollHeight>box.clientHeight){const offset=caret.getBoundingClientRect().top-box.getBoundingClientRect().top;if(offset<0||offset+26>box.clientHeight)box.scrollTop+=offset-box.clientHeight/2;}const empty=!session.answer.trim();revealButton.disabled=empty;const submit=$('.key-submit');if(submit)submit.disabled=empty;
       };
       // 快速连按时只在下一帧绘制一次，答案状态仍在每次按下时立即更新，不会漏键。
@@ -1003,7 +1058,7 @@
       $('.review-card').onkeydown=e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing||e.target.closest('button'))return;
         const actions={ArrowLeft:'left',ArrowRight:'right',Home:'home',End:'end',Backspace:'backspace',Delete:'delete'};
         if(actions[e.key]){e.preventDefault();edit(actions[e.key]);}else if(e.key==='Enter'){e.preventDefault();if(t==='usage'&&e.shiftKey)edit('insert','\n');else if(session.answer.trim())reveal();}else if(e.key.length===1){e.preventDefault();edit('insert',e.key);}
-      };$('#spelling-answer').onkeydown=$('.review-card').onkeydown;$('.spelling-keyboard').addEventListener('touchmove',event=>event.preventDefault(),{passive:false});bindKeys();paintNow();
+      };if(!$('.review-card').contains($('#spelling-answer')))$('#spelling-answer').onkeydown=$('.review-card').onkeydown;$('.spelling-keyboard').addEventListener('touchmove',event=>event.preventDefault(),{passive:false});bindKeys();paintNow();
     }
     if(session.drill&&session.revealed){
       const area=$('.rating-area');const next=document.createElement('button');
@@ -1029,7 +1084,7 @@
       // 客观判分与自评分别保存。组句重试按照首次提交统计。
       const scored=C.questionFor(w,task.type);
       if(!session.skipped&&scored.answer!=null){
-        entries[0].correct=second?result.meaning:task.type==='context'?C.matchesSentence(entries[0].answer,scored.answer):
+        entries[0].correct=session.accepted===true?true:second?result.meaning:task.type==='context'?C.matchesSentence(entries[0].answer,scored.answer):
           task.type==='pos'&&scored.multiple?C.matchesAllAnswers(session.answer,scored.answers):C.matchesAnswer(session.answer,scored.answer);
       }
       if(second){
@@ -1046,7 +1101,7 @@
       }
       commit({...state,plan:completed?{...state.plan,reviewCompletedAt:now}:state.plan,words:state.words.map(x=>x.id===w.id?updated:x),logs:[...state.logs,...entries]});
       (session.results??=[]).push(...entries.map(({correct,rating})=>({correct:!!correct,rating})));
-      delete session.firstChoice;delete session.skipped;
+      delete session.firstChoice;delete session.skipped;delete session.accepted;
       dismissKeyboard();session.index++;session.answer='';session.revealed=false;session.puzzle=null;session.puzzleKey=null;session.choiceKey=null;session.choiceOptions=null;session.choiceSelected=[];session.sentenceFailed=false;session.sentenceHintOpen=false;session.sentenceHintUsed=false;session.firstSentenceAnswer=undefined;session.spellUpper=false;session.symbols=false;session.cursor=0;session.started=Date.now();renderReview();
     }));
     if(keepScroll&&t==='context'&&!session.revealed)scheduleCheckpoint();else persistSession();
